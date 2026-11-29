@@ -53,10 +53,15 @@ A resource already at both caps makes no call.
   (the alphabetically first tag if there are several).
 - The description is sent in that language if it exists, otherwise in its own language, labelled
   with that language as a prefix of the value: `(language: fra) text`.
-- Keywords are written in the working language and stored with the title's own tag (`eng` in the
-  data we have). An untagged title: the model infers the language, returns it as a 3-letter code in
-  the keyword call's output, and it is logged as inferred. Only the title's tag counts; the
-  description's tag is never used to pick the language.
+- **Keywords are always written in English**, whatever the working language, and stored with the
+  language `en`. The model translates when the title and description are not in English. The
+  working language only decides which title and description are sent. The keywords prompt no
+  longer takes a language and no longer returns one (`propose_keywords/v1` edited in place, output
+  schema without `language`); the "inferred language" logging goes away.
+- Known limitation, left for later: when a resource has several titles, the working language is
+  still the alphabetically first tag unless an English title exists, so a machine translation
+  (tag like `bg-t-en-t0-mtec`) can be picked over an untagged original. Matching the keyword
+  language to the original title is a separate, later change; it is not part of this one.
 
 ## 4. Vocabulary
 
