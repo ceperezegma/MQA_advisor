@@ -13,13 +13,20 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import openpyxl
 import pytest
 
 from mqa_advisor import llm, pipeline, propose_step
 from mqa_advisor.catalogue_db import connect, load_catalogue, read_proposals
-from mqa_advisor.llm import BackendResponse, LLMCallError, LLMInputError, RunLog
+from mqa_advisor.llm import (
+    BackendResponse,
+    FakeBackend,
+    LLMCallError,
+    LLMInputError,
+    RunLog,
+)
 from mqa_advisor.prompts import LoadedPrompt, PromptError
 from mqa_advisor.propose import OWN_DATASET_PREFIX, Issue, ThemeResult
 from mqa_advisor.propose_step import (
@@ -443,6 +450,180 @@ def test_a_resource_whose_calls_all_failed_keeps_its_earlier_proposals(go, conn)
     run_failing(go, ScriptedBackend(fail_on=("Title d2",)))
     assert [r for r in stored(conn) if r[0] == "d2"] == before
     assert read_proposals(conn, pk_of(conn, "d2"))  # still there, not rewritten empty
+
+
+# --- usage figures per proposal -----------------------------------------------------------------
+
+THEME_TOKENS = (1000, 100, 20)  # input, cached, output
+KEYWORD_TOKENS = (2000, 200, 40)
+
+
+def answer(output, tokens, attempt=1):
+    return BackendResponse(output, "{}", *tokens, attempt=attempt)
+
+
+def cost_of(*calls):
+    return pytest.approx(
+        sum(llm.estimate_cost("claude-haiku-5-5", *tokens) for tokens in calls)
+    )
+
+
+def rows_of(conn, resource_id, kind):
+    """The stored proposals of one property ('theme' or 'keyword') of a resource, with all fields."""
+    return [
+        row
+        for row in read_proposals(conn, pk_of(conn, resource_id))
+        if row.property_uri.endswith("#" + kind)
+    ]
+
+
+def usage_of(conn, resource_id, kind):
+    """The usage figures on each row of one property."""
+    return [
+        (
+            row.input_tokens,
+            row.cached_tokens,
+            row.output_tokens,
+            row.cost_usd,
+            row.latency_s,
+            row.calls,
+        )
+        for row in rows_of(conn, resource_id, kind)
+    ]
+
+
+def set_latencies(monkeypatch, *seconds):
+    """Make the calls of the LLM client take these times, in order (the real clock is untouched)."""
+    ticks = iter([tick for duration in seconds for tick in (100.0, 100.0 + duration)])
+    fake = SimpleNamespace(monotonic=lambda: next(ticks), gmtime=time.gmtime)
+    monkeypatch.setattr(llm, "time", fake)
+
+
+def test_theme_and_keyword_rows_carry_their_own_usage(go, conn, monkeypatch):
+    set_latencies(monkeypatch, 2.0, 5.0)
+    backend = FakeBackend(
+        [
+            answer({"themes": ["AGRI", "ENVI"]}, THEME_TOKENS),
+            answer({"keywords": ["alpha", "beta"]}, KEYWORD_TOKENS),
+        ]
+    )
+
+    summary = go(backend, limit=1, workers=1)
+
+    # the same figures are repeated on both rows of each proposal
+    theme = (*THEME_TOKENS, cost_of(THEME_TOKENS), 2.0, 1)
+    keyword = (*KEYWORD_TOKENS, cost_of(KEYWORD_TOKENS), 5.0, 1)
+    assert usage_of(conn, "d1", "theme") == [theme, theme]
+    assert usage_of(conn, "d1", "keyword") == [keyword, keyword]
+    assert (summary.calls, summary.input_tokens) == (2, 3000)
+    assert (summary.cached_tokens, summary.output_tokens) == (300, 60)
+    assert summary.cost_usd == cost_of(THEME_TOKENS, KEYWORD_TOKENS)
+
+
+def test_a_retried_proposal_stores_the_sums_of_its_calls(go, conn, monkeypatch):
+    set_latencies(monkeypatch, 2.0, 3.0, 7.0)
+    wasted = (500, 10, 7)
+    backend = FakeBackend(
+        [
+            answer({"themes": ["NOPE"]}, wasted),  # nothing valid: asked again
+            answer({"themes": ["AGRI"]}, THEME_TOKENS),
+            answer({"keywords": ["alpha"]}, KEYWORD_TOKENS),
+        ]
+    )
+
+    summary = go(backend, limit=1, workers=1)
+
+    assert usage_of(conn, "d1", "theme") == [
+        (1500, 110, 27, cost_of(wasted, THEME_TOKENS), 5.0, 2)
+    ]
+    assert usage_of(conn, "d1", "keyword") == [
+        (*KEYWORD_TOKENS, cost_of(KEYWORD_TOKENS), 7.0, 1)
+    ]
+    assert (summary.calls, summary.input_tokens) == (3, 3500)
+
+
+def test_calls_counts_model_calls_not_the_http_attempts(go, conn):
+    backend = FakeBackend(
+        [
+            answer({"themes": ["AGRI"]}, THEME_TOKENS, attempt=3),
+            answer({"keywords": ["alpha"]}, KEYWORD_TOKENS, attempt=3),
+        ]
+    )
+
+    summary = go(backend, limit=1, workers=1)
+
+    assert [row.calls for row in rows_of(conn, "d1", "theme")] == [1]
+    assert [row.calls for row in rows_of(conn, "d1", "keyword")] == [1]
+    assert summary.calls == 2
+
+
+def test_the_totals_include_the_answered_calls_of_a_failed_proposal(go, conn):
+    wasted = (500, 10, 7)
+    backend = FakeBackend(
+        [
+            answer({"themes": ["NOPE"]}, wasted),  # answered, nothing valid
+            LLMCallError("the API is down"),  # the retry fails
+            answer({"keywords": ["alpha"]}, KEYWORD_TOKENS),
+        ]
+    )
+
+    with pytest.raises(ProposeIncompleteError) as raised:
+        go(backend, limit=1, workers=1)
+
+    summary = raised.value.summary
+    assert (summary.input_tokens, summary.cached_tokens) == (2500, 210)
+    assert (summary.output_tokens, summary.calls) == (47, 3)
+    assert rows_of(conn, "d1", "theme") == []
+    assert [
+        (row.input_tokens, row.calls) for row in rows_of(conn, "d1", "keyword")
+    ] == [(2000, 1)]
+
+
+def test_the_log_line_of_a_resource_gives_the_cost_of_both_proposals(go, caplog):
+    backend = FakeBackend(
+        [
+            answer({"themes": ["AGRI"]}, THEME_TOKENS),
+            answer({"keywords": ["alpha"]}, KEYWORD_TOKENS),
+        ]
+    )
+    both = sum(
+        llm.estimate_cost("claude-haiku-5-5", *tokens)
+        for tokens in (THEME_TOKENS, KEYWORD_TOKENS)
+    )
+
+    with caplog.at_level(logging.INFO, logger="mqa_advisor.propose_step"):
+        go(backend, limit=1, workers=1)
+
+    assert (
+        f"resource d1: 2 call(s), 2 item(s) stored, estimated cost USD {both:.6f}"
+        in caplog.messages
+    )
+
+
+def test_a_dry_run_adds_up_the_cost_of_every_call(
+    conn, data_dir, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(propose_step, "estimate_cost", lambda *args: 0.001)
+
+    summary = dry_run(conn, data_dir, tmp_path)
+
+    assert summary.calls == 4
+    assert summary.cost_usd == pytest.approx(0.004)
+
+
+def test_a_failed_keyword_call_keeps_the_earlier_rows_and_their_usage(go, conn):
+    go(limit=1)  # 100 input tokens per call
+    old_keywords = rows_of(conn, "d1", "keyword")
+    assert [(r.input_tokens, r.calls) for r in old_keywords] == [(100, 1), (100, 1)]
+    backend = FakeBackend(
+        [answer({"themes": ["ENVI"]}, THEME_TOKENS), LLMCallError("the API is down")]
+    )
+
+    with pytest.raises(ProposeIncompleteError):
+        go(backend, limit=1, workers=1)
+
+    assert rows_of(conn, "d1", "keyword") == old_keywords
+    assert [r.input_tokens for r in rows_of(conn, "d1", "theme")] == [1000]
 
 
 def test_an_unreadable_resource_is_an_error_of_that_resource_only(

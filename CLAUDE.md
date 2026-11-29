@@ -25,7 +25,7 @@ resources whose file is gone, or a folder with no resource files, remove their r
 **Propose themes and keywords (opt-in):** `uv run python -m mqa_advisor.pipeline {catalogue} --steps propose`
 (or `--steps db,propose`) calls the model for every resource of the catalogue already in the database, and
 needs `ANTHROPIC_API_KEY` in `.env`. Options: `--limit N` (first N resources by id), `--dry-run` (no model call,
-nothing written, no key needed; prints the number of calls and a rough cost estimate, and fails if it cannot build a prompt) and `--workers N` (default 4); they are
+no data written, though an older database may still get missing columns added; no key needed; prints the number of calls and a rough cost estimate, and fails if it cannot build a prompt) and `--workers N` (default 4); they are
 rejected unless `propose` is selected. Every resource is attempted (a failure of one never stops the others; only a broken prompt file does) and every
 valid proposal saved; a failed call never deletes the earlier proposals of its property;
 `propose_report.xlsx` (sheets Errors and Summary) is always written in the catalogue folder, and the step exits 1
@@ -55,7 +55,9 @@ the SQLite database in `fetched_catalogues_data/mqa.sqlite`. Test fixtures live 
 - `catalogue_db.py` — SQLite schema, the views `catalogue_resources`, `dataset_distributions`,
   `dataset_embedded_services`, and `load_catalogue()`; `dataservice_mapping.py` maps standalone Data Services.
   Only Datasets, Distributions and Data Services have rows; other graph nodes are folded into the
-  `node` value of the property that reaches them (ADR-0015).
+  `node` value of the property that reaches them (ADR-0015). Each `proposed_property_value` row carries the usage of
+  its theme or keyword proposal (tokens, estimated cost, latency, calls), repeated on all its rows: total them
+  counting each `(resource_pk, property_uri)` once. `connect()` adds these columns to an older database.
 - `properties.py` — the Property catalog (`MQA_methodology/MQA-properties-for-app.xlsx`): URI, Importance, Weight.
 - `prompts.py` + `prompts/` — versioned prompt files (frontmatter, a system part and a user part split by `---USER---`)
   and `proposal_schemas.py`, their output schemas (ADR-0018).

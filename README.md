@@ -39,7 +39,7 @@ Options:
 | `--steps a,b` | Steps to run, from `manifest,fetch,db,propose` (default: `manifest,fetch,db`; `propose` is opt-in) |
 | `--force` | Re-fetch every resource instead of keeping the files already on disk |
 | `--limit N` | `propose` only: the first N resources by id |
-| `--dry-run` | `propose` only: call no model, write nothing, print the number of calls and a rough cost estimate |
+| `--dry-run` | `propose` only: call no model, write no data (an older database may still get missing columns added), print the number of calls and a rough cost estimate |
 | `--workers N` | `propose` only: parallel model calls (default 4) |
 
 Environment: set `MQA_ENV` to `PROD` (default, public, no login) or `PPE` (needs `PPE_USERNAME` and
