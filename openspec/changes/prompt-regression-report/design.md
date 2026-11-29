@@ -31,7 +31,7 @@ and sha256. See proposal.md for motivation.
   ("Education, culture and sport") for the cultural heritage register. The other cases have no single theme that
   is unambiguous, or only one the resource already has (which would always pass).
 - **The road traffic case** is a real record, `gb-road-traffic-counts` of `data-gov-uk`, with the start of its
-  description as plain text. Its existing themes and keywords are left empty on purpose.
+  description about the data as plain text (the list of links left out). Its existing themes and keywords are left empty on purpose.
 
 ## Risks / Trade-offs
 

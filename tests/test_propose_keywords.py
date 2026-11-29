@@ -18,8 +18,9 @@ from mqa_advisor.llm import (
     LLMClient,
     RunLog,
 )
-from mqa_advisor.prompts import PromptError
+from mqa_advisor.prompts import ACTIVE, PromptError, active_version
 from mqa_advisor.propose import (
+    KEYWORDS_PROMPT,
     OWN_DATASET_PREFIX,
     Issue,
     ResourceText,
@@ -449,3 +450,37 @@ def test_ten_keywords_log_no_warning(vocabulary, caplog):
     with caplog.at_level(logging.WARNING):
         run(resource(keywords=kw(*[f"k{i}" for i in range(10)])), vocabulary)
     assert caplog.records == []
+
+
+# --- the prompt version ------------------------------------------------------------------------
+
+
+def run_version(version, backend, vocabulary):
+    with RunLog("cat", enabled=False) as run_log:
+        return propose_keywords(
+            resource(), LLMClient(backend, run_log), None, vocabulary, version
+        )
+
+
+def test_without_a_version_the_active_one_is_called(vocabulary):
+    result, _ = run(resource(), vocabulary, answer("Noise"))
+    assert result.prompt.version == active_version(KEYWORDS_PROMPT)
+
+
+def test_an_explicit_version_is_called_without_activating_it(vocabulary, monkeypatch):
+    # The active version has no file: only the version asked for can load.
+    monkeypatch.setitem(ACTIVE, KEYWORDS_PROMPT, 99)
+    result = run_version(1, FakeBackend([answer("Noise")]), vocabulary)
+    assert (result.status, result.prompt.version) == ("ok", 1)
+    assert result.prompt.sha256
+    assert ACTIVE[KEYWORDS_PROMPT] == 99
+    with pytest.raises(PromptError, match="version 99"):
+        run(resource(), vocabulary)
+
+
+@pytest.mark.parametrize("version", [99, 0])  # 0 must not fall back to the active one
+def test_an_unknown_version_raises_before_any_call(vocabulary, version):
+    backend = FakeBackend([answer("Noise")])
+    with pytest.raises(PromptError, match=f"version {version}"):
+        run_version(version, backend, vocabulary)
+    assert backend.requests == []

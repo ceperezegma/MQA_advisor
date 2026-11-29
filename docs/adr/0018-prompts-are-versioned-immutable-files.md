@@ -45,7 +45,7 @@ service is overkill for one developer and a CLI pipeline.
   `prompt_sha256` (hash of the file content, to detect an edit of a supposedly immutable version)
   and `model`; the interaction log repeats them.
 - **Regression examples:** about 8 hand-picked resources (title, description, language and loose
-  checks, committed under `tests/fixtures/prompts/`) run as `integration` tests against the live
+  checks, committed under `tests/fixtures/prompts/`) run as `llm` tests against the live
   model. The checks are deterministic (codes in the vocabulary, count within 1..cap, keyword
   language, at least one theme from an accepted set chosen by the maintainer), never an exact
   match. A new version must pass them before it becomes the active one. Offline unit tests with a
@@ -58,7 +58,8 @@ service is overkill for one developer and a CLI pipeline.
   has the same name and number. The price is a small duplicated schema entry when a new prompt
   version changes only the wording or the model.
 - Comparing two versions (for instance Haiku against Sonnet, or adding existing-theme context)
-  means running the same examples with both and reading the results; no tooling is built for it.
+  means running the same examples with both (`--themes-version`, `--keywords-version`) and reading
+  the two per-case reports; no comparison tooling is built.
 
 ## Amendment (development phase)
 

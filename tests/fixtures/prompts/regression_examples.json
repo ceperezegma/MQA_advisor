@@ -21,6 +21,9 @@
       "REGI",
       "GOVE"
     ],
+    "required_themes": [
+      "EDUC"
+    ],
     "keyword_pattern": "[A-Za-z0-9\\s\\-/&.,()']+"
   },
   {
@@ -173,6 +176,25 @@
     "accepted_themes": [
       "REGI",
       "GOVE"
+    ],
+    "keyword_pattern": "[A-Za-z0-9\\s\\-/&.,()']+"
+  },
+  {
+    "name": "gb-dataset-road-traffic-counts",
+    "catalogue": "data-gov-uk",
+    "resource_id": "gb-road-traffic-counts",
+    "resource_type": "dataset",
+    "case": "road traffic, no existing theme, transport required",
+    "title": "GB Road Traffic Counts",
+    "title_language": "en",
+    "description": "The Department for Transport collects traffic data to produce statistics on the level of traffic on roads in Great Britain. Data are available for each junction to junction link on the major road network (motorways and A roads). Data are also available for the sample of points on the minor road network (B, C and unclassified roads) that are counted each year, and these counts are used to produce estimates of traffic growth on minor roads.",
+    "existing_themes": [],
+    "existing_keywords": [],
+    "accepted_themes": [
+      "TRAN"
+    ],
+    "required_themes": [
+      "TRAN"
     ],
     "keyword_pattern": "[A-Za-z0-9\\s\\-/&.,()']+"
   }

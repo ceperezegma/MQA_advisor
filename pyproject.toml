@@ -39,5 +39,6 @@ ignore = [
 [tool.pytest.ini_options]
 markers = [
     "integration: opt-in, needs real PPE credentials and network access (excluded by default)",
+    "llm: real model calls (paid, needs ANTHROPIC_API_KEY), excluded by default",
 ]
-addopts = "-m 'not integration'"
+addopts = "-m 'not integration and not llm'"
