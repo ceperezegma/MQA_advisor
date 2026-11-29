@@ -132,8 +132,10 @@ def check_example(
         fail("number of new keywords", f"{len(keywords.keywords)}, expected 1..{limit}")
     if keywords.lang != KEYWORD_LANGUAGE:
         fail("keyword language", f"{keywords.lang!r}, expected {KEYWORD_LANGUAGE!r}")
-    # The keywords are English whatever the title's language. The pattern (the Latin alphabet) is the only
-    # check on the text itself: it catches Cyrillic or accented words, not an English-looking wrong language.
+    # The keywords are English whatever the title's language. The pattern (the plain English alphabet) is the
+    # only check on the text itself: it catches Cyrillic or accented words, not an English-looking wrong
+    # language. It is strict on purpose: it must reject accented Spanish words. A proper name with an accent
+    # (Zürich) in an English keyword would fail it, so an example with one needs its own wider pattern.
     if example.keyword_pattern and (
         bad := [
             k for k in keywords.keywords if not re.fullmatch(example.keyword_pattern, k)

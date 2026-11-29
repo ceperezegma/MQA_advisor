@@ -38,3 +38,27 @@ SHALL be written to the database.
 #### Scenario: Language of an ok result
 - **WHEN** keywords are proposed for any resource and the result is `ok`
 - **THEN** the result language is `en`
+
+## ADDED Requirements
+
+### Requirement: Keywords outside the English alphabet are reported
+Nothing can prove that the model wrote English, so when a kept keyword has a letter outside the plain English
+alphabet (Cyrillic, accented letters) the result SHALL carry one WARNING naming those keywords. The keywords SHALL
+still be kept and stored with the language `en`. A keyword of plain English letters, digits and punctuation SHALL
+raise no such warning.
+
+#### Scenario: Cyrillic keyword
+- **WHEN** the model answers `["данни", "Noise"]`
+- **THEN** both keywords are returned and one warning names `данни` and not `Noise`
+
+#### Scenario: Plain English
+- **WHEN** the model answers `["Air quality", "NO2 - hourly (EU)"]`
+- **THEN** no warning is added
+
+### Requirement: Existing keywords are not repeated as translations
+The call SHALL tell the model that the listed existing keywords are in any language and must not be repeated, not
+even with different capitalisation or as a translation into English.
+
+#### Scenario: Existing keyword in another language
+- **WHEN** the resource has the keyword `Wasserqualität`
+- **THEN** the rendered prompt lists it and says not to repeat existing keywords as a translation into English

@@ -58,6 +58,9 @@ A resource already at both caps makes no call.
   working language only decides which title and description are sent. The keywords prompt no
   longer takes a language and no longer returns one (`propose_keywords/v1` edited in place, output
   schema without `language`); the "inferred language" logging goes away.
+- A keyword with a letter outside the English alphabet (Cyrillic, accents) gets a WARNING in the result and
+  report but is kept as `en`; nothing else checks that the model wrote English. The prompt also tells the model
+  not to repeat an existing keyword (any language) as a translation.
 - Known limitation, left for later: when a resource has several titles, the working language is
   still the alphabetically first tag unless an English title exists, so a machine translation
   (tag like `bg-t-en-t0-mtec`) can be picked over an untagged original. Matching the keyword

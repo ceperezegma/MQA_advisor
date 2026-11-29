@@ -39,10 +39,24 @@ picks the title and description sent to the model, for themes and keywords alike
   need a detector (out of scope); the live run log shows the keywords of the non-English examples for a human to read.
   The fixture field `expected_language` is removed (it only existed for untagged titles).
 
+- **A warning, not a rejection, for keywords outside the English alphabet** (added after review). Nothing else
+  checks that the model obeyed the prompt, and the old model-reported language that made a mismatch visible is gone.
+  The check is `isalpha() and not isascii()` per keyword: cheap, deterministic, no dependency. It warns (the
+  report shows it) and keeps the keyword, because a proper name such as `Zürich` is a valid English keyword.
+  Alternatives: drop such keywords (loses valid names), or a language detector (a new dependency, unreliable on
+  short phrases; the same reason the earlier plan dropped lingua).
+- **Existing keywords are not repeated as translations**: the existing-keywords line of the prompt says "in any
+  language" and "not ... as a translation into English". Prompt wording only; the exact-text duplicate check is
+  unchanged (a translation cannot be recognised in code without a model).
+
 ## Risks / Trade-offs
 
 - [The model may ignore the English rule for a non-English title] -> the prompt says it in the system part; the
-  regression examples (Bulgarian, untagged Spanish) are run live before merging, and a maintainer reads their keywords.
+  alphabet warning flags Cyrillic and accented answers; the regression examples (Bulgarian, untagged Spanish) are run
+  live before merging. A German or French answer in plain letters is not detected.
+- [Proposals stored before this change keep their old language tags, and a resource whose new call fails keeps
+  its old rows (a failed call never deletes earlier proposals)] -> the next successful `propose` run replaces them;
+  checked on the local database, where only the `52north` rows from the new run exist.
 - [Existing keywords in other languages are listed in the prompt and the model may avoid their English
   equivalents wrongly] -> accepted; the duplicate check stays exact (case-insensitive) as before.
 - [Editing v1 in place makes older run logs refer to a prompt whose text changed] -> the sha256 recorded in each

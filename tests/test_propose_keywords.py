@@ -343,6 +343,28 @@ def test_the_language_is_always_english(vocabulary, titles, caplog):
     assert "inferred" not in caplog.text
 
 
+@pytest.mark.parametrize("words", [("данни", "Noise"), ("Qualité", "Noise")])
+def test_keywords_outside_the_english_alphabet_warn_but_are_kept(vocabulary, words):
+    result, _ = run(resource(), vocabulary, answer(*words))
+    assert (result.status, result.keywords, result.lang) == ("ok", words, "en")
+    [issue] = result.issues
+    assert issue.severity == "warning" and words[0] in issue.message
+    assert "Noise" not in issue.message  # only the suspect keyword is named
+
+
+def test_plain_english_keywords_raise_no_alphabet_warning(vocabulary):
+    result, _ = run(resource(), vocabulary, answer("Air quality", "NO2 - hourly (EU)"))
+    assert result.issues == ()
+
+
+def test_the_prompt_says_existing_keywords_in_any_language_are_not_repeated(vocabulary):
+    _, backend = run(
+        resource(keywords=kw("Wasserqualität")), vocabulary, answer("Noise")
+    )
+    user = " ".join(backend.requests[0].user.split())  # the sentence wraps in the file
+    assert "Wasserqualität" in user and "as a translation into English" in user
+
+
 def test_a_result_without_keywords_has_no_language(vocabulary):
     skipped, _ = run(resource(keywords=kw(*[f"k{i}" for i in range(10)])), vocabulary)
     failed, _ = run(resource(), vocabulary, LLMCallError("boom"))

@@ -19,3 +19,10 @@
 - [x] 4.1 Update `CLAUDE.md` (`propose.py` note: keywords are English, stored `en`) and note in ADR-0018's follow-up that prompt v1 was edited in place; verify by reading the diff
 - [x] 4.2 Run `uv run ruff check src/ tests/`, `uv run ruff format src/ tests/` and `uv run pytest`; verify all pass
 - [x] 4.3 Run `uv run python -m mqa_advisor.pipeline 52north --steps propose` and verify resources 55 and 56 have English keywords with `lang = 'en'` in `proposed_property_value`
+
+## 5. Review follow-ups
+
+- [x] 5.1 Warn (and keep) when a returned keyword has a letter outside the English alphabet; verify with the new alphabet tests in `tests/test_propose_keywords.py`
+- [x] 5.2 Tell the model not to repeat existing keywords as English translations in `propose_keywords/v1.md`; verify with the rendered-prompt test
+- [x] 5.3 Document the strict Latin pattern trade-off in `tests/prompt_regression.py` and fix ADR-0019's warning list; verify by reading the diff
+- [x] 5.4 Sync the delta specs into `openspec/specs/` so the main specs describe the new behaviour; verify the main specs no longer mention the inferred language

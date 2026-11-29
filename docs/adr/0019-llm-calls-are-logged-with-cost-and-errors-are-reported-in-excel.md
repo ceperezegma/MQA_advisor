@@ -30,7 +30,7 @@ then fail if anything failed).
 - **Severity:** `error` makes the run exit 1 after everything has been processed and saved (API
   failure after the SDK's retries, response that does not match the schema, no valid value after
   the 3 retries of an empty result). `warning` does not fail the run (an invalid theme code dropped,
-  a list cut at the cap, a language tag without a known meaning, a resource skipped for having no
+  a list cut at the cap, a keyword outside the English alphabet, a resource skipped for having no
   title). Every warning is also logged, so nothing is dropped silently.
 - **Cost controls:** `--limit N` and `--dry-run` (prints the number of calls and a rough token and
   cost estimate, writes nothing). A `--max-cost` stop was considered and rejected.

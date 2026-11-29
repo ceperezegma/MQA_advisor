@@ -460,6 +460,19 @@ def validate_keywords(
     return tuple(kept), warnings
 
 
+def _non_english_alphabet_warning(keywords: Iterable[str]) -> str | None:
+    """A warning naming the keywords with a letter outside the plain English alphabet, or None.
+
+    The keywords are stored as English without checking the model obeyed the prompt. This is the only
+    cheap check: it catches Cyrillic or accented words (a proper name such as ``Zürich`` also trips it), not
+    German or French words that happen to use plain letters. The keywords are kept either way.
+    """
+    suspect = [k for k in keywords if any(c.isalpha() and not c.isascii() for c in k)]
+    if not suspect:
+        return None
+    return f"{len(suspect)} keyword(s) have letters outside the English alphabet, kept as English: {suspect!r}"
+
+
 def propose_keywords(
     resource: ResourceText,
     client: LLMClient,
@@ -556,6 +569,8 @@ def propose_keywords(
         for message in warnings:
             report("warning", message)
         if keywords:
+            if alphabet_warning := _non_english_alphabet_warning(keywords):
+                report("warning", alphabet_warning)
             return result("ok", keywords, KEYWORD_LANGUAGE, info, calls)
         logger.info(
             "resource %s: no valid new keyword in answer %d: %r",
