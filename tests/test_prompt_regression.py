@@ -72,11 +72,7 @@ def test_there_are_nine_examples_covering_the_required_cases(examples, vocabular
     for e in items:
         assert e.accepted_themes <= set(vocabulary.uris_by_code), e.name
         assert e.required_themes <= set(vocabulary.uris_by_code), e.name
-        assert (
-            e.existing_themes
-            and set(e.existing_themes) <= set(vocabulary.uris_by_code)
-            or not e.existing_themes
-        )
+        assert set(e.existing_themes) <= set(vocabulary.uris_by_code), e.name
 
 
 def test_a_good_answer_passes_every_check(examples, vocabulary):
