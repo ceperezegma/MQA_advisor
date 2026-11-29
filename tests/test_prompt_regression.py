@@ -33,13 +33,8 @@ def reply(output) -> BackendResponse:
     )
 
 
-def run(example, vocabulary, themes, keywords, language="en"):
-    backend = FakeBackend(
-        [
-            reply({"themes": themes}),
-            reply({"keywords": keywords, "language": language}),
-        ]
-    )
+def run(example, vocabulary, themes, keywords):
+    backend = FakeBackend([reply({"themes": themes}), reply({"keywords": keywords})])
     with RunLog("cat", enabled=False) as run_log:
         result = run_example(example, LLMClient(backend, run_log), vocabulary)
     return result, backend
@@ -85,8 +80,7 @@ def test_no_accepted_theme_names_the_example_and_property(examples, vocabulary):
 def test_unknown_codes_leave_no_theme_and_fail(examples, vocabulary):
     example = examples["lt-dataset-mineral-resources-no-description"]
     backend = FakeBackend(
-        [reply({"themes": ["XXXX"]})] * 4
-        + [reply({"keywords": ["a"], "language": "en"})]
+        [reply({"themes": ["XXXX"]})] * 4 + [reply({"keywords": ["a"]})]
     )
     with RunLog("cat", enabled=False) as run_log:
         themes, keywords = run_example(example, LLMClient(backend, run_log), vocabulary)
@@ -94,32 +88,40 @@ def test_unknown_codes_leave_no_theme_and_fail(examples, vocabulary):
     assert any("themes: status error" in f for f in failures)
 
 
-def test_a_tagged_title_keeps_its_tag_as_the_keyword_language(examples, vocabulary):
-    example = examples["lt-dataservice-bg-title"]
+@pytest.mark.parametrize(
+    "name", ["lt-dataservice-bg-title", "es-dataset-untagged-title"]
+)
+def test_english_keywords_pass_for_a_non_english_title(examples, vocabulary, name):
+    example = examples[name]
     code = sorted(example.accepted_themes)[0]
-    (themes, keywords), _ = run(
-        example, vocabulary, [code], ["данни", "услуга"], language="bg"
-    )
+    (themes, keywords), _ = run(example, vocabulary, [code], ["open data", "parking"])
+    assert keywords.lang == "en"
     assert check_example(example, themes, keywords, vocabulary) == []
 
 
-def test_keywords_not_in_the_title_script_fail(examples, vocabulary):
-    example = examples["lt-dataservice-bg-title"]
+@pytest.mark.parametrize(
+    ("name", "words"),
+    [
+        ("lt-dataservice-bg-title", ["данни", "услуга"]),
+        ("es-dataset-untagged-title", ["aparcamientos públicos"]),
+    ],
+)
+def test_keywords_in_the_title_language_fail(examples, vocabulary, name, words):
+    example = examples[name]
     code = sorted(example.accepted_themes)[0]
-    (themes, keywords), _ = run(
-        example, vocabulary, [code], ["data", "service"], language="bg"
-    )
+    (themes, keywords), _ = run(example, vocabulary, [code], words)
     [failure] = check_example(example, themes, keywords, vocabulary)
-    assert example.name in failure and "title's language" in failure
+    assert example.name in failure and "English keywords" in failure
 
 
-def test_an_untagged_title_needs_a_non_english_inferred_language(examples, vocabulary):
-    example = examples["es-dataset-untagged-title"]
+def test_a_keyword_language_other_than_en_fails(examples, vocabulary):
+    from dataclasses import replace
+
+    example = examples["lt-dataset-mineral-resources-no-description"]
     code = sorted(example.accepted_themes)[0]
-    ok, _ = run(example, vocabulary, [code], ["aparcamientos"], language="es")
-    assert check_example(example, *ok, vocabulary) == []
-    bad, _ = run(example, vocabulary, [code], ["parking"], language="en")
-    [failure] = check_example(example, *bad, vocabulary)
+    (themes, keywords), _ = run(example, vocabulary, [code], ["minerals"])
+    wrong = replace(keywords, lang="lt")
+    [failure] = check_example(example, themes, wrong, vocabulary)
     assert example.name in failure and "keyword language" in failure
 
 
@@ -145,9 +147,9 @@ def test_the_example_resource_builds_the_prompt_input(examples):
     assert resource.theme_uris == (THEME_URI_PREFIX + "REGI",)
 
 
-def test_diacritics_fail_the_ascii_check_of_an_english_title(examples, vocabulary):
+def test_diacritics_fail_the_latin_check_of_the_keywords(examples, vocabulary):
     example = examples["lt-dataservice-meteorology"]
     code = sorted(example.accepted_themes)[0]
     (themes, keywords), _ = run(example, vocabulary, [code], ["žemės ūkis"])
     [failure] = check_example(example, themes, keywords, vocabulary)
-    assert example.name in failure and "title's language" in failure
+    assert example.name in failure and "English keywords" in failure

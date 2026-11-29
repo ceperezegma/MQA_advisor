@@ -84,7 +84,7 @@ class ScriptedBackend:
         if request.tool_name == "propose_themes":
             output = {"themes": self.themes}
         else:
-            output = {"keywords": self.keywords, "language": "eng"}
+            output = {"keywords": self.keywords}
         return BackendResponse(output, "{}", 100, 0, 10)
 
     def close(self):
@@ -208,7 +208,7 @@ def test_stores_themes_and_keywords_and_warns_about_a_resource_without_title(go,
     assert values_of(conn, "d2", "keyword") == ["alpha", "beta"]
     assert {(r[3], r[4]) for r in rows if r[1].endswith("#theme")} == {("uri", None)}
     assert {(r[3], r[4]) for r in rows if r[1].endswith("#keyword")} == {
-        ("literal", "eng")
+        ("literal", "en")
     }
     assert {r[5] for r in rows} == {"propose_themes", "propose_keywords"}
     assert (summary.resources, summary.stored, summary.skipped, summary.failed) == (

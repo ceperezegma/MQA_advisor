@@ -27,12 +27,7 @@ from sqlite3 import Connection
 from typing import Literal
 
 from mqa_advisor.llm import LLMClient, LLMError
-from mqa_advisor.prompts import (
-    UNKNOWN_LANGUAGE,
-    PromptError,
-    active_version,
-    load_prompt,
-)
+from mqa_advisor.prompts import PromptError, active_version, load_prompt
 from mqa_advisor.vocabulary import Vocabulary, code_to_uri, format_entries
 
 logger = logging.getLogger(__name__)
@@ -52,6 +47,8 @@ THEMES_PROMPT = "propose_themes"
 # Existing + proposed keywords of any language; also ``max_items`` of the prompt.
 KEYWORD_CAP = 10
 KEYWORDS_PROMPT = "propose_keywords"
+# The keywords are always written in English and stored with this language, whatever the title's language.
+KEYWORD_LANGUAGE = "en"
 
 Status = Literal["ok", "skipped", "error"]
 Severity = Literal["warning", "error"]
@@ -430,8 +427,7 @@ class KeywordResult:
     resource_id: str
     status: Status
     keywords: tuple[str, ...]  # new keywords, case kept; empty unless "ok"
-    lang: str | None  # the title's own tag, or the model's code when the title has none
-    lang_inferred: bool  # True when ``lang`` is the model's code
+    lang: str | None  # always KEYWORD_LANGUAGE for "ok", None otherwise
     existing_count: int
     prompt: PromptInfo | None  # None when no call was made
     calls: int
@@ -496,7 +492,6 @@ def propose_keywords(
         status: Status,
         keywords: tuple[str, ...] = (),
         lang: str | None = None,
-        inferred: bool = False,
         prompt: PromptInfo | None = None,
         calls: int = 0,
     ) -> KeywordResult:
@@ -505,7 +500,6 @@ def propose_keywords(
             status,
             keywords,
             lang,
-            inferred,
             len(existing),
             prompt,
             calls,
@@ -534,7 +528,6 @@ def propose_keywords(
         {
             "title": text.title,
             "description": text.description,
-            "language": text.language or UNKNOWN_LANGUAGE,
             "themes": _theme_labels(theme_result, vocabulary),
             "existing_keywords": "\n".join(existing) or "none",
             "remaining": str(remaining),
@@ -560,15 +553,7 @@ def propose_keywords(
         for message in warnings:
             report("warning", message)
         if keywords:
-            inferred = text.language is None
-            lang = answer.output["language"] if inferred else text.language
-            if inferred:
-                logger.info(
-                    "resource %s: keyword language inferred by the model: %s",
-                    resource_id,
-                    lang,
-                )
-            return result("ok", keywords, lang, inferred, info, calls)
+            return result("ok", keywords, KEYWORD_LANGUAGE, info, calls)
         logger.info(
             "resource %s: no valid new keyword in answer %d: %r",
             resource_id,

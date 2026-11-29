@@ -11,7 +11,7 @@ from string import Template
 import pytest
 
 from mqa_advisor import prompts, proposal_schemas
-from mqa_advisor.prompts import PROMPTS_DIR, UNKNOWN_LANGUAGE, PromptError, load_prompt
+from mqa_advisor.prompts import PROMPTS_DIR, PromptError, load_prompt
 from mqa_advisor.proposal_schemas import output_schema, schema_keys
 
 PROJECT_ROOT = Path(__file__).parent.parent
@@ -271,12 +271,9 @@ def test_the_fixed_list_is_in_the_system_part_and_the_resource_data_in_the_user_
     for value in ("E-THEMES", "up to 3"):
         assert value in themes.user and value not in themes.system
     keywords = render_committed(
-        "propose_keywords",
-        language="L-VALUE",
-        themes="T-VALUE",
-        existing_keywords="K-VALUE",
+        "propose_keywords", themes="T-VALUE", existing_keywords="K-VALUE"
     )
-    for value in ("L-VALUE", "T-VALUE", "K-VALUE"):
+    for value in ("T-VALUE", "K-VALUE"):
         assert value in keywords.user and value not in keywords.system
 
 
@@ -473,20 +470,13 @@ def test_count_wording_is_up_to_remaining_with_at_least_one(name):
         assert "fewer rather than" not in text
 
 
-def test_keywords_prompt_labels_the_language_and_asks_for_the_two_letter_code():
-    loaded = render_committed("propose_keywords", language="en")
-    assert "Language to write the keywords in: en" in loaded.user
-    system = one_line(loaded.system)
-    assert "ISO 639-1 two-letter code" in system
-    assert "ISO 639-3" in system
-    assert "return that same code" in system
-
-
-def test_keywords_prompt_mentions_the_unknown_language_sentinel():
-    # #21/#22 pass UNKNOWN_LANGUAGE as $language for a title with no language tag, and the prompt
-    # tells the model what to do with that exact word: the two must not drift apart.
-    assert UNKNOWN_LANGUAGE == "unknown"
-    assert f'"{UNKNOWN_LANGUAGE}"' in committed_text("propose_keywords")
+def test_keywords_prompt_asks_for_english_and_has_no_language_placeholder():
+    # The keywords are always English (issue #35): the model is told so, and gets no language to write in.
+    assert "language" not in placeholders_of("propose_keywords")
+    loaded = render_committed("propose_keywords")
+    assert "in English" in one_line(loaded.system)
+    assert "translate" in loaded.system
+    assert "Language to write" not in loaded.user
 
 
 # --- packaging ---------------------------------------------------------------------------------

@@ -236,7 +236,7 @@ class DryRunClient:
             free = [c for c in self._codes if f"{c} —" not in prompt.user]
             output = {"themes": free[-max(1, int(asked.group(1))) :]}
         else:
-            output = {"keywords": ["dry run keyword"], "language": "eng"}
+            output = {"keywords": ["dry run keyword"]}
         try:
             cost = estimate_cost(prompt.model, tokens, 0, DRY_RUN_OUTPUT_TOKENS)
         except LLMInputError as error:

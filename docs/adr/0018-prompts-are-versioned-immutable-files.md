@@ -59,3 +59,10 @@ service is overkill for one developer and a CLI pipeline.
   version changes only the wording or the model.
 - Comparing two versions (for instance Haiku against Sonnet, or adding existing-theme context)
   means running the same examples with both and reading the results; no tooling is built for it.
+
+## Amendment (development phase)
+
+While the project is in development a committed prompt file may be edited in place instead of getting a new
+version (for example `propose_keywords/v1` for the always-English keywords, issue #35). The `prompt_sha256`
+stored with each proposal and logged for each run still identifies the exact text that ran. The rule above
+applies again once the prompts are in production use.
