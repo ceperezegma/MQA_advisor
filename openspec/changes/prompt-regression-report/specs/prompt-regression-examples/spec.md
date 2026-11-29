@@ -64,8 +64,10 @@ call.
 
 ### Requirement: The tested prompt versions can be chosen
 The live run SHALL accept `--themes-version N` and `--keywords-version M`. A prompt without its option SHALL be
-tested in its active version. Testing a version SHALL NOT activate it. A version that cannot be loaded SHALL make
-the live tests error with the prompt error; it SHALL NOT be recorded as a failed case, and no report is written.
+tested in its active version. Testing a version SHALL NOT activate it. A version that cannot be used (it has no
+prompt file or no output schema, its model has no price, or it cannot be rendered for an example) SHALL make the
+live tests error with a prompt error before any model call; it SHALL NOT be recorded as a failed case, and no report
+is written.
 
 #### Scenario: Version chosen
 - **WHEN** the live run is given `--themes-version 1`
@@ -75,6 +77,10 @@ the live tests error with the prompt error; it SHALL NOT be recorded as a failed
 #### Scenario: Unknown version
 - **WHEN** the live run is given `--themes-version 99`
 - **THEN** the tests error with a prompt error naming version 99
+
+#### Scenario: Version that cannot be used
+- **WHEN** a tested version has a prompt file but no output schema, or a model without a price
+- **THEN** the tests error with a prompt error and no model call is made
 
 ### Requirement: Each live run writes a per-case report
 Each live run SHALL write `logs/prompt_regression/{UTC timestamp}_themes-v{N}_keywords-v{M}.xlsx`, naming the tested

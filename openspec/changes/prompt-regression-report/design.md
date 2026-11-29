@@ -17,8 +17,10 @@ and sha256. See proposal.md for motivation.
 - **The report logic lives in `tests/prompt_regression.py`**: `evaluate_example()` runs one case, applies the
   checks and returns a frozen `CaseOutcome` (also for a raised error), and `write_report()` saves the workbook.
   Both are unit-tested offline; the live module only wires them. It is test tooling, so nothing goes in `src/`.
-- **A `PromptError` is not a case failure.** A version that cannot be loaded is a setup error: it propagates, so
-  every test errors with it, no report is written and no further case is paid for. Every other exception is
+- **A `PromptError` is not a case failure.** A version that cannot be used is a setup error. `check_versions()`
+  finds it before the first paid call: it renders both tested versions for every example with the `propose` step's
+  `DryRunClient`, then checks the output schemas and the model prices. The error propagates, so every test errors
+  with it and no report is written; `evaluate_example` re-raises one too. Every other exception is
   recorded as the case's result. A raised case has no themes, keywords, prompt data or calls in its row; the `Run`
   sheet's total calls comes from the run log, so it still counts them.
 - **The `Run` sheet takes sha256 and model from the results.** If no case reached a prompt, they stay empty; the

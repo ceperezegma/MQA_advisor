@@ -6,15 +6,26 @@ from datetime import datetime, timedelta, timezone
 import openpyxl
 import pytest
 
-from mqa_advisor.llm import BackendResponse, FakeBackend, LLMClient, RunLog
-from mqa_advisor.prompts import PromptError
+from mqa_advisor import proposal_schemas
+from mqa_advisor.llm import (
+    BackendResponse,
+    FakeBackend,
+    LLMCallError,
+    LLMClient,
+    RunLog,
+)
+from mqa_advisor.prompts import ACTIVE, PromptError
 from mqa_advisor.propose import KEYWORD_CAP, KEYWORDS_PROMPT, THEMES_PROMPT
 from mqa_advisor.vocabulary import load_vocabulary
+from tests import prompt_regression
+from tests import test_prompt_regression_integration as live
 from tests.prompt_regression import (
     CASE_HEADER,
     THEME_URI_PREFIX,
     CaseOutcome,
     check_example,
+    check_versions,
+    chosen_versions,
     evaluate_example,
     load_examples,
     report_path,
@@ -315,3 +326,70 @@ def test_illegal_characters_are_removed_from_the_report(tmp_path):
         (THEMES_PROMPT, 2, None, None),
         (KEYWORDS_PROMPT, 3, None, None),
     ]
+
+
+def test_a_failed_call_is_a_failed_case_that_keeps_what_it_has(examples, vocabulary):
+    backend = FakeBackend([reply({"themes": ["TRAN"]}), LLMCallError("API down")])
+    with RunLog("cat", enabled=False) as run_log:
+        outcome = evaluate_example(
+            examples["gb-dataset-road-traffic-counts"],
+            LLMClient(backend, run_log),
+            vocabulary,
+        )
+    [failure] = outcome.failures
+    assert "keywords: status error" in failure and "API down" in failure
+    assert (outcome.themes, outcome.keywords, outcome.calls) == (("TRAN",), (), 2)
+    assert outcome.keywords_prompt.name == KEYWORDS_PROMPT
+
+
+def test_only_the_cultural_heritage_and_road_traffic_cases_require_themes(examples):
+    assert {n: e.required_themes for n, e in examples.items() if e.required_themes} == {
+        "lt-dataservice-cultural-heritage": {"EDUC"},
+        "gb-dataset-road-traffic-counts": {"TRAN"},
+    }
+
+
+# --- the tested versions and the marker ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("asked", "expected"),
+    [((None, None), (7, 8)), ((2, None), (2, 8)), ((None, 3), (7, 3))],
+)
+def test_an_option_not_given_is_the_active_version(monkeypatch, asked, expected):
+    monkeypatch.setitem(ACTIVE, THEMES_PROMPT, 7)
+    monkeypatch.setitem(ACTIVE, KEYWORDS_PROMPT, 8)
+    assert chosen_versions(*asked) == dict(
+        zip((THEMES_PROMPT, KEYWORDS_PROMPT), expected, strict=True)
+    )
+
+
+def test_usable_versions_pass_the_check(examples, vocabulary):
+    check_versions(examples.values(), vocabulary, chosen_versions(1, 1))
+
+
+@pytest.mark.parametrize("prompt", [THEMES_PROMPT, KEYWORDS_PROMPT])
+def test_a_version_without_a_file_fails_the_check(examples, vocabulary, prompt):
+    versions = chosen_versions(None, None) | {prompt: 99}
+    with pytest.raises(PromptError, match=f"'{prompt}' version 99 not found"):
+        check_versions(examples.values(), vocabulary, versions)
+
+
+def test_a_version_without_an_output_schema_fails_the_check(
+    examples, vocabulary, monkeypatch
+):
+    monkeypatch.delitem(proposal_schemas._BUILDERS, (KEYWORDS_PROMPT, 1))
+    with pytest.raises(PromptError, match="version 1 has no output schema"):
+        check_versions(examples.values(), vocabulary, chosen_versions(1, 1))
+
+
+def test_an_unpriced_model_fails_the_check(examples, vocabulary, monkeypatch):
+    monkeypatch.setattr(prompt_regression, "PRICES", {})
+    with pytest.raises(PromptError, match="not in the price table"):
+        check_versions(examples.values(), vocabulary, chosen_versions(1, 1))
+
+
+def test_the_default_run_excludes_the_paid_tests(pytestconfig):
+    # Without this a plain "pytest" would call the paid model whenever .env holds a key.
+    assert "not integration and not llm" in pytestconfig.getini("addopts")
+    assert "llm" in [m.name for m in live.pytestmark]

@@ -13,10 +13,11 @@ import pytest
 from dotenv import load_dotenv
 
 from mqa_advisor.llm import AnthropicBackend, LLMClient, RunLog, load_api_key
-from mqa_advisor.prompts import active_version
 from mqa_advisor.propose import KEYWORDS_PROMPT, THEMES_PROMPT
 from mqa_advisor.vocabulary import load_vocabulary
 from tests.prompt_regression import (
+    check_versions,
+    chosen_versions,
     evaluate_example,
     load_examples,
     report_path,
@@ -35,17 +36,22 @@ pytestmark = [
 ]
 
 
+def _show(request: pytest.FixtureRequest, line: str) -> None:
+    # pytest captures a fixture's output: print with the capture off, so the line shows when every case passes.
+    capture = request.config.pluginmanager.getplugin("capturemanager")
+    with capture.global_and_fixture_disabled():
+        print(f"\n{line}")
+
+
 @pytest.fixture(scope="module")
 def outcomes(request):
     """Every example run once on the live model, then the report of the run."""
-    versions = {}
-    for name, option in (
-        (THEMES_PROMPT, "--themes-version"),
-        (KEYWORDS_PROMPT, "--keywords-version"),
-    ):
-        asked = request.config.getoption(option)
-        versions[name] = active_version(name) if asked is None else asked
+    versions = chosen_versions(
+        request.config.getoption("--themes-version"),
+        request.config.getoption("--keywords-version"),
+    )
     vocabulary = load_vocabulary()
+    check_versions(EXAMPLES, vocabulary, versions)
     with AnthropicBackend(load_api_key()) as backend:
         with RunLog("prompt-regression") as run_log:
             client = LLMClient(backend, run_log)
@@ -63,14 +69,13 @@ def outcomes(request):
                 datetime.now(UTC), versions[THEMES_PROMPT], versions[KEYWORDS_PROMPT]
             )
             write_report(results.values(), versions, run_log, path)
-    # pytest captures a fixture's output: print with the capture off, so the path shows when every case passes.
-    capture = request.config.pluginmanager.getplugin("capturemanager")
-    with capture.global_and_fixture_disabled():
-        print(f"\nprompt regression report: {path.resolve()}")
-        print(f"prompt regression log: {run_log.path}")
-        print(
-            f"prompt regression: {run_log.calls} calls, estimated cost USD {run_log.total_cost_usd:.6f}"
-        )
+            # Shown at once: closing the run log raises if the log could not be written.
+            _show(request, f"prompt regression report: {path.resolve()}")
+    _show(
+        request,
+        f"prompt regression log: {run_log.path}\n"
+        f"prompt regression: {run_log.calls} calls, estimated cost USD {run_log.total_cost_usd:.6f}",
+    )
     return results
 
 

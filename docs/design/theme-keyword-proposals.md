@@ -183,8 +183,10 @@ language tag, resource skipped for no title.
   language selection; cap arithmetic (existing + proposed); duplicate removal; validation;
   retries on empty results; storage, replacement on re-run and cascade on reload; report content;
   cost arithmetic.
-- **Integration (`-m integration`, live model, needs the key):** about 8 regression examples under
-  `tests/fixtures/prompts/` with loose, deterministic checks (section ADR-0018). Must include a
+- **Prompt regression (`-m llm`, live model, needs the key):** 9 regression examples under
+  `tests/fixtures/prompts/` with loose, deterministic checks (section ADR-0018). `--themes-version` and
+  `--keywords-version` test a version without activating it, and each run writes a per-case report under
+  `logs/prompt_regression/`. Must include a
   standalone Data Service, a resource with an existing theme, and one with no description. The
   maintainer chooses the accepted themes per example; candidates are drafted for review.
 - Tests never write to real data folders.

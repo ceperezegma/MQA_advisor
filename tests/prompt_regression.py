@@ -19,8 +19,9 @@ import openpyxl
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.worksheet.worksheet import Worksheet
 
-from mqa_advisor.llm import LLMClient, RunLog
-from mqa_advisor.prompts import PromptError
+from mqa_advisor.llm import PRICES, LLMClient, RunLog
+from mqa_advisor.prompts import PromptError, active_version
+from mqa_advisor.proposal_schemas import schema_keys
 from mqa_advisor.propose import (
     KEYWORD_CAP,
     KEYWORD_LANGUAGE,
@@ -34,6 +35,7 @@ from mqa_advisor.propose import (
     propose_keywords,
     propose_themes,
 )
+from mqa_advisor.propose_step import DryRunClient
 from mqa_advisor.vocabulary import Vocabulary
 
 logger = logging.getLogger(__name__)
@@ -187,6 +189,48 @@ def check_example(
     ):
         fail("English keywords", f"no {example.keyword_pattern}: {bad}")
     return failures
+
+
+# --- the tested versions -----------------------------------------------------------------------
+
+
+def chosen_versions(
+    themes_version: int | None, keywords_version: int | None
+) -> dict[str, int]:
+    """The version of each prompt a run tests; None means the active one."""
+    asked = {THEMES_PROMPT: themes_version, KEYWORDS_PROMPT: keywords_version}
+    return {
+        name: active_version(name) if version is None else version
+        for name, version in asked.items()
+    }
+
+
+def check_versions(
+    examples: Iterable[Example], vocabulary: Vocabulary, versions: Mapping[str, int]
+) -> None:
+    """Raise ``PromptError`` before any paid call when a tested version cannot be used on every example.
+
+    Left to the live run, a bad keywords version would show only after a paid theme call, and a version without
+    an output schema or a price would look like failed cases.
+    """
+    models: set[str] = set()
+    stand_in = DryRunClient(
+        vocabulary
+    )  # loads and renders every prompt, calls no model
+    for example in examples:
+        results = run_example(
+            example,
+            stand_in,
+            vocabulary,
+            versions[THEMES_PROMPT],
+            versions[KEYWORDS_PROMPT],
+        )
+        models.update(r.prompt.model for r in results if r.prompt)
+    for name, version in versions.items():
+        if (name, version) not in schema_keys():
+            raise PromptError(f"prompt {name!r} version {version} has no output schema")
+    if unpriced := sorted(models - set(PRICES)):
+        raise PromptError(f"model(s) {unpriced} are not in the price table")
 
 
 # --- the outcomes and the report ---------------------------------------------------------------
