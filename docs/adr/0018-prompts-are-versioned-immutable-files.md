@@ -43,7 +43,10 @@ service is overkill for one developer and a CLI pipeline.
   `max_items`, is enforced in code after the call, never silently (a warning with the count).
 - **Provenance:** every row of `proposed_property_value` stores `prompt_name`, `prompt_version`,
   `prompt_sha256` (hash of the file content, to detect an edit of a supposedly immutable version)
-  and `model`; the interaction log repeats them.
+  and `model`; the interaction log repeats them. Next to them, each row stores what its proposal (the
+  theme or keyword proposal of one resource, retries included) used: `input_tokens`, `cached_tokens`,
+  `output_tokens`, `cost_usd` (an estimate), `latency_s` and `calls` (issue #37). These are repeated on
+  every row of the proposal, so a total counts each `(resource_pk, property_uri)` once.
 - **Regression examples:** about 8 hand-picked resources (title, description, language and loose
   checks, committed under `tests/fixtures/prompts/`) run as `integration` tests against the live
   model. The checks are deterministic (codes in the vocabulary, count within 1..cap, keyword

@@ -59,6 +59,9 @@ The numeric value attached to a Property's Importance: 1.0 (Mandatory), 0.5 (Rec
 A `dcat:theme` or `dcat:keyword` value the LLM suggests adding to a Dataset or standalone Data Service, stored in `proposed_property_value`. It never changes the resource's own `property_value` rows, and it is deleted with the resource when the catalogue is reloaded.
 _Avoid_: recommendation (the later, broader advice built on the Properties), suggestion
 
+**Proposal usage**:
+What it cost to obtain the themes, or the keywords, of one resource in one run: input, cached and output tokens, estimated cost in USD, latency and number of calls, retries included. It is stored on the Proposal rows (`input_tokens`, `cached_tokens`, `output_tokens`, `cost_usd`, `latency_s`, `calls`; NULL on rows written before these columns existed). The figures are not per row: they are repeated on every row of the same resource and Property, so to total them count each `(resource_pk, property_uri)` once; never SUM over all rows.
+
 **Enrichment**:
 Asking for Proposals even when the resource already has values for the Property, up to a cap (5 themes, 10 keywords counting the existing ones). Not gap filling: a resource with some themes still gets more.
 

@@ -16,7 +16,10 @@ any table added later must reference `resource` the same way.
 It references `resource` with `ON DELETE CASCADE`, so a reload deletes the proposals of every
 resource it replaces, and a resource whose file is gone loses its proposals: the database always
 mirrors the folder. `replace_proposals()` stores the proposals of one resource (replacing its
-previous ones) and `read_proposals()` returns them.
+previous ones) and `read_proposals()` returns them. Each row also carries what its *proposal* (the
+theme or keyword proposal of one resource, retries included) used: tokens, estimated cost, latency
+and calls. These figures are repeated on every row of the proposal, so to total them count each
+`(resource_pk, property_uri)` once; do not SUM over all rows.
 
 `connect()` returns an open connection: the caller commits its writes and closes it. It also
 creates three read-only views for the common questions: `catalogue_resources` (the Datasets
@@ -29,7 +32,8 @@ refreshing one record never reloads the others, and a full load also deletes res
 file is gone. The whole call is one transaction: any error leaves the previous data as it was.
 Both `dataset_*.jsonld` files and standalone `dataservice_*.json` files are read; the latter
 are mapped by `dataservice_mapping`. `connect()` raises `RuntimeError` on a database created
-with the older layout (no `entity_kind` column): delete the file and load again.
+with the older layout (no `entity_kind` column): delete the file and load again. A proposal table
+that only lacks usage columns is altered in place instead: its rows stay, with NULL figures.
 
 Usage:
 
@@ -78,7 +82,19 @@ _CORE_REFERENCES = {
     ("distribution", _DCAT + "accessService"): "dataservice",
 }
 
-SCHEMA = """
+# The usage of one proposal, as `(column, SQL type)`, all nullable (NULL: stored without figures).
+# The table definition, the migration in `connect()` and the proposal column list come from this.
+_USAGE_COLUMNS = (
+    ("input_tokens", "INTEGER"),
+    ("cached_tokens", "INTEGER"),
+    ("output_tokens", "INTEGER"),
+    ("cost_usd", "REAL"),  # an estimate
+    ("latency_s", "REAL"),
+    ("calls", "INTEGER"),
+)
+_USAGE_DDL = ",\n    ".join(f"{name} {sql_type}" for name, sql_type in _USAGE_COLUMNS)
+
+SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS resource (
     resource_pk    INTEGER PRIMARY KEY,
     environment    TEXT NOT NULL,
@@ -120,7 +136,8 @@ CREATE TABLE IF NOT EXISTS proposed_property_value (
     prompt_version  INTEGER NOT NULL,
     prompt_sha256   TEXT NOT NULL,
     model           TEXT NOT NULL,
-    proposed_at     TIMESTAMP NOT NULL
+    proposed_at     TIMESTAMP NOT NULL,
+    {_USAGE_DDL}
 );
 CREATE INDEX IF NOT EXISTS proposed_property_value_resource
     ON proposed_property_value (resource_pk, property_uri);
@@ -175,9 +192,9 @@ sqlite3.register_converter(
 def connect(path: Path = DB_PATH) -> sqlite3.Connection:
     """Open the database at `path`, creating the file, tables and indexes if missing.
 
-    Foreign keys are switched on for the returned connection (SQLite has them off by
-    default, and the cascade depends on them). Calling this again on the same path changes
-    nothing.
+    A proposal table made before the usage columns existed gets them added. Foreign keys are
+    switched on for the returned connection (SQLite has them off by default, and the cascade
+    depends on them). Calling this again on the same path changes nothing.
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -191,10 +208,30 @@ def connect(path: Path = DB_PATH) -> sqlite3.Connection:
                 " and rebuild it with `python -m mqa_advisor.pipeline {catalogue} --steps db`"
             )
         conn.executescript(SCHEMA)
+        _add_missing_usage_columns(conn, path)
     except BaseException:
         conn.close()
         raise
     return conn
+
+
+def _add_missing_usage_columns(conn: sqlite3.Connection, path: Path) -> None:
+    """Update an older proposal table (`CREATE TABLE IF NOT EXISTS` leaves it as it is)."""
+    existing = {
+        r[1] for r in conn.execute("PRAGMA table_info(proposed_property_value)")
+    }
+    missing = [column for column in _USAGE_COLUMNS if column[0] not in existing]
+    for name, sql_type in missing:
+        # Both come from the module constant: DDL cannot take parameters.
+        conn.execute(
+            f"ALTER TABLE proposed_property_value ADD COLUMN {name} {sql_type}"
+        )
+    if missing:
+        logger.info(
+            "%s: added the column(s) %s to proposed_property_value",
+            path,
+            ", ".join(name for name, _ in missing),
+        )
 
 
 @dataclass(frozen=True)
@@ -218,7 +255,9 @@ class ProposedValue:
     """One proposed theme or keyword, as stored in `proposed_property_value`.
 
     A theme is a `uri` value (the authority URI) without `lang`; a keyword is a `literal`
-    value with a `lang`. `proposed_at` must be timezone-aware (UTC).
+    value with a `lang`. `proposed_at` must be timezone-aware (UTC). The last six fields are
+    the usage of the whole proposal this value belongs to (the same on each of its values);
+    `None` means it was stored without that figure.
     """
 
     entity_id: str
@@ -232,12 +271,32 @@ class ProposedValue:
     prompt_sha256: str
     model: str
     proposed_at: datetime
+    input_tokens: int | None = None  # uncached input
+    cached_tokens: int | None = None  # input read from the prompt cache
+    output_tokens: int | None = None
+    cost_usd: float | None = None  # an estimate
+    latency_s: float | None = None
+    calls: int | None = None
 
 
-_PROPOSAL_COLUMNS = (
-    "entity_id, entity_kind, property_uri, value, value_kind, lang, prompt_name,"
-    " prompt_version, prompt_sha256, model, proposed_at"
+# In the order of the `ProposedValue` fields: rows are written with `astuple` and read by position.
+_PROPOSAL_COLUMN_NAMES = (
+    "entity_id",
+    "entity_kind",
+    "property_uri",
+    "value",
+    "value_kind",
+    "lang",
+    "prompt_name",
+    "prompt_version",
+    "prompt_sha256",
+    "model",
+    "proposed_at",
+    *(name for name, _ in _USAGE_COLUMNS),
 )
+_PROPOSAL_COLUMNS = ", ".join(_PROPOSAL_COLUMN_NAMES)
+# One placeholder per proposal column, plus one for `resource_pk`.
+_PROPOSAL_PLACEHOLDERS = ", ".join("?" * (len(_PROPOSAL_COLUMN_NAMES) + 1))
 
 
 _REQUIRED_TEXT_FIELDS = ("value", "prompt_name", "model", "prompt_sha256")
@@ -247,9 +306,9 @@ def _check_proposals(proposals: list[ProposedValue]) -> None:
     """Raise `ValueError` naming the first proposal that must not be stored.
 
     A proposal is rejected when its value or provenance (`prompt_name`, `model`,
-    `prompt_sha256`) is empty, when a `uri` value has a `lang`, or when a `literal` value has
-    none (themes are `uri` rows without a language, keywords are `literal` rows with one). The
-    whole list is checked before anything is written. (No CHECK constraint for the pairing: it
+    `prompt_sha256`) is empty, when a `uri` value has a `lang`, when a `literal` value has
+    none (themes are `uri` rows without a language, keywords are `literal` rows with one), or
+    when a usage figure is negative. The whole list is checked before anything is written. (No CHECK constraint for the pairing: it
     could not name the row, and it would not reach databases created earlier.)
     """
     for position, proposal in enumerate(proposals):
@@ -263,6 +322,12 @@ def _check_proposals(proposals: list[ProposedValue]) -> None:
                 problem = "a uri value must not have a lang"
             elif proposal.value_kind == "literal" and not proposal.lang:
                 problem = "a literal value must have a lang"
+            else:
+                for name, _ in _USAGE_COLUMNS:
+                    figure = getattr(proposal, name)
+                    if figure is not None and figure < 0:
+                        problem = f"{name} must not be negative"
+                        break
         if problem:
             raise ValueError(f"proposal {position} ({proposal}): {problem}")
 
@@ -276,8 +341,8 @@ def replace_proposals(
     clears them). Commits on success; on any error rolls back, so the previous proposals stay.
     `conn` must have no pending writes (the commit or rollback here would take the caller's own
     uncommitted work with it): otherwise `RuntimeError` is raised and nothing is done. An empty
-    value or provenance field, a `uri` proposal with a `lang`, or a `literal` one without raises
-    `ValueError` before anything is written. Apart from that and the table's CHECK constraints,
+    value or provenance field, a `uri` proposal with a `lang`, a `literal` one without, or a
+    negative usage figure raises `ValueError` before anything is written. Apart from that and the table's CHECK constraints,
     the values are stored as given.
     """
     if conn.in_transaction:
@@ -291,7 +356,7 @@ def replace_proposals(
         )
         conn.executemany(
             f"INSERT INTO proposed_property_value (resource_pk, {_PROPOSAL_COLUMNS})"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            f" VALUES ({_PROPOSAL_PLACEHOLDERS})",
             [(resource_pk, *astuple(p)) for p in proposals],
         )
         conn.commit()

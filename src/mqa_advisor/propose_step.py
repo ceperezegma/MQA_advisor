@@ -5,7 +5,8 @@ Design doc ``docs/design/theme-keyword-proposals.md`` sections 7 and 8, OpenSpec
 ``run_propose`` reads the resources of one catalogue from the database (main thread), proposes themes and then
 keywords for each one in a thread pool (``propose.propose_themes`` / ``propose_keywords``, which never touch
 SQLite), and saves the results with ``replace_proposals`` from the main thread only, in resource-id order, so a
-run stores the same rows for any number of workers.
+run stores the same rows for any number of workers. Every stored row carries the usage of its own proposal
+(``ProposalUsage``): the theme and the keyword proposal of a resource are counted separately.
 
 Everything that goes wrong for one resource (a failed call, an unreadable resource, a result that cannot be
 stored, an unexpected exception) becomes an ``error`` of that resource and the run goes on; only a ``PromptError``
@@ -31,7 +32,7 @@ import sqlite3
 import threading
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
@@ -192,20 +193,45 @@ class _Caller(Protocol):
     def call(self, prompt: LoadedPrompt, *, resource: str) -> LLMResult: ...
 
 
+@dataclass(frozen=True)
+class ProposalUsage:
+    """What the answered calls of one proposal used. The field names are those of ``ProposedValue``."""
+
+    input_tokens: int = 0
+    cached_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+    latency_s: float = 0.0
+    calls: int = 0
+
+    def __add__(self, other: ProposalUsage) -> ProposalUsage:
+        return ProposalUsage(
+            self.input_tokens + other.input_tokens,
+            self.cached_tokens + other.cached_tokens,
+            self.output_tokens + other.output_tokens,
+            self.cost_usd + other.cost_usd,
+            self.latency_s + other.latency_s,
+            self.calls + other.calls,
+        )
+
+
 class _CountingClient:
-    """Wraps a client for one resource and sums the tokens and cost of its answered calls."""
+    """Wraps a client for one proposal and sums the usage of its answered calls."""
 
     def __init__(self, client: _Caller):
         self._client = client
-        self.input_tokens = self.cached_tokens = self.output_tokens = 0
-        self.cost_usd = 0.0
+        self.usage = ProposalUsage()
 
     def call(self, prompt: LoadedPrompt, *, resource: str) -> LLMResult:
         result = self._client.call(prompt, resource=resource)
-        self.input_tokens += result.input_tokens
-        self.cached_tokens += result.cached_tokens
-        self.output_tokens += result.output_tokens
-        self.cost_usd += result.cost_usd
+        self.usage += ProposalUsage(
+            result.input_tokens,
+            result.cached_tokens,
+            result.output_tokens,
+            result.cost_usd,
+            result.latency_s,
+            calls=1,
+        )
         return result
 
 
@@ -273,17 +299,21 @@ class _Outcome:
     problems: tuple[
         str, ...
     ]  # failures outside the two calls: unexpected exceptions, read and store errors
-    input_tokens: int = 0
-    cached_tokens: int = 0
-    output_tokens: int = 0
-    cost_usd: float = 0.0
+    theme_usage: ProposalUsage = ProposalUsage()
+    keyword_usage: ProposalUsage = ProposalUsage()
     values: tuple[
         ProposedValue, ...
     ] = ()  # the new rows (stored; on a dry run, only proposed)
     rows: tuple[ReportRow, ...] = ()
 
     @property
+    def usage(self) -> ProposalUsage:
+        """Both proposals together: what the resource used."""
+        return self.theme_usage + self.keyword_usage
+
+    @property
     def calls(self) -> int:
+        """The calls made, failed ones included (``usage.calls`` counts only the answered ones)."""
         return sum(r.calls for r in (self.themes, self.keywords) if r)
 
     @property
@@ -301,12 +331,12 @@ def _process(
 
     Raises only ``PromptError``; any other exception becomes a problem of this resource.
     """
-    counting = _CountingClient(client)
+    theme_client, keyword_client = _CountingClient(client), _CountingClient(client)
     themes = keywords = None
     problems: tuple[str, ...] = ()
     try:
-        themes = propose_themes(resource, counting, vocabulary)
-        keywords = propose_keywords(resource, counting, themes, vocabulary)
+        themes = propose_themes(resource, theme_client, vocabulary)
+        keywords = propose_keywords(resource, keyword_client, themes, vocabulary)
     except PromptError:
         raise  # a broken prompt file is a setup problem of the whole run: stop it
     except Exception as error:  # noqa: BLE001
@@ -319,10 +349,8 @@ def _process(
         themes,
         keywords,
         problems,
-        counting.input_tokens,
-        counting.cached_tokens,
-        counting.output_tokens,
-        counting.cost_usd,
+        theme_client.usage,
+        keyword_client.usage,
     )
 
 
@@ -339,16 +367,22 @@ def _unreadable(
 
 
 def _new_values(outcome: _Outcome, moment: datetime) -> tuple[ProposedValue, ...]:
-    """The rows to store for one resource: its new themes and keywords, with their provenance.
+    """The rows to store for one resource: its new themes and keywords, with their provenance and usage.
 
     Raises ``ValueError`` when a call succeeded but its result cannot be stored (no own entity or prompt): that
     would otherwise be a paid answer thrown away silently.
     """
     resource = outcome.resource
     values: list[ProposedValue] = []
-    for call, result, prop, kind in (
-        ("themes", outcome.themes, DCAT_THEME, "uri"),
-        ("keywords", outcome.keywords, DCAT_KEYWORD, "literal"),
+    for call, result, usage, prop, kind in (
+        ("themes", outcome.themes, outcome.theme_usage, DCAT_THEME, "uri"),
+        (
+            "keywords",
+            outcome.keywords,
+            outcome.keyword_usage,
+            DCAT_KEYWORD,
+            "literal",
+        ),
     ):
         if result is None or result.status != "ok":
             continue
@@ -371,6 +405,7 @@ def _new_values(outcome: _Outcome, moment: datetime) -> tuple[ProposedValue, ...
                 result.prompt.sha256,
                 result.prompt.model,
                 moment,
+                **asdict(usage),
             )
             for item in items
         ]
@@ -636,7 +671,7 @@ def _process_and_store(
                     outcome.calls,
                     len(outcome.values),
                     "proposed" if dry_run else "stored",
-                    outcome.cost_usd,
+                    outcome.usage.cost_usd,
                 )
                 outcomes.append(outcome)
         except BaseException:
@@ -671,11 +706,11 @@ def _summarise(
             v.property_uri == DCAT_KEYWORD for o in outcomes for v in o.values
         ),
         calls=sum(o.calls for o in outcomes),
-        input_tokens=sum(o.input_tokens for o in outcomes),
-        cached_tokens=sum(o.cached_tokens for o in outcomes),
-        output_tokens=sum(o.output_tokens for o in outcomes),
+        input_tokens=sum(o.usage.input_tokens for o in outcomes),
+        cached_tokens=sum(o.usage.cached_tokens for o in outcomes),
+        output_tokens=sum(o.usage.output_tokens for o in outcomes),
         # The run log also counts failed-but-billed calls, so it is the real total; a dry run has no log.
-        cost_usd=sum(o.cost_usd for o in outcomes)
+        cost_usd=sum(o.usage.cost_usd for o in outcomes)
         if dry_run
         else run_log.total_cost_usd,
         errors=sum(r.severity == "error" for r in all_rows),

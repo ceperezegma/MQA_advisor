@@ -53,7 +53,9 @@ the SQLite database in `fetched_catalogues_data/mqa.sqlite`. Test fixtures live 
 - `catalogue_db.py` — SQLite schema, the views `catalogue_resources`, `dataset_distributions`,
   `dataset_embedded_services`, and `load_catalogue()`; `dataservice_mapping.py` maps standalone Data Services.
   Only Datasets, Distributions and Data Services have rows; other graph nodes are folded into the
-  `node` value of the property that reaches them (ADR-0015).
+  `node` value of the property that reaches them (ADR-0015). Each `proposed_property_value` row carries the usage of
+  its theme or keyword proposal (tokens, estimated cost, latency, calls), repeated on all its rows: total them
+  counting each `(resource_pk, property_uri)` once. `connect()` adds these columns to an older database.
 - `properties.py` — the Property catalog (`MQA_methodology/MQA-properties-for-app.xlsx`): URI, Importance, Weight.
 - `prompts.py` + `prompts/` — versioned prompt files (frontmatter, a system part and a user part split by `---USER---`)
   and `proposal_schemas.py`, their output schemas (ADR-0018).

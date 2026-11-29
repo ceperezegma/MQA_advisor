@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from mqa_advisor import catalogue_db
 from mqa_advisor.catalogue_db import (
     ProposedValue,
     connect,
@@ -220,9 +221,8 @@ def _insert_raw(conn, resource_pk, **overrides):
     """Insert one proposal row directly, bypassing `replace_proposals`."""
     row = {"resource_pk": resource_pk, **_theme(**overrides).__dict__}
     conn.execute(
-        "INSERT INTO proposed_property_value VALUES (:resource_pk, :entity_id,"
-        " :entity_kind, :property_uri, :value, :value_kind, :lang, :prompt_name,"
-        " :prompt_version, :prompt_sha256, :model, :proposed_at)",
+        f"INSERT INTO proposed_property_value ({', '.join(row)})"
+        f" VALUES ({', '.join(':' + name for name in row)})",
         row,
     )
 
@@ -419,3 +419,142 @@ def test_a_dataservice_proposal_can_be_stored(conn):
     proposal = _keyword(entity_kind="dataservice")
     replace_proposals(conn, pk, [proposal])
     assert read_proposals(conn, pk) == [proposal]
+
+
+# --- usage figures -----------------------------------------------------------------------------
+
+USAGE = {
+    "input_tokens": 700,
+    "cached_tokens": 20,
+    "output_tokens": 30,
+    "cost_usd": 0.000085,
+    "latency_s": 1.25,
+    "calls": 2,
+}
+EXPECTED_USAGE_COLUMNS = {  # name -> (type, not null)
+    "input_tokens": ("INTEGER", 0),
+    "cached_tokens": ("INTEGER", 0),
+    "output_tokens": ("INTEGER", 0),
+    "cost_usd": ("REAL", 0),
+    "latency_s": ("REAL", 0),
+    "calls": ("INTEGER", 0),
+}
+# The proposal table as it was before the usage columns.
+OLD_PROPOSAL_TABLE = """
+CREATE TABLE proposed_property_value (
+    resource_pk     INTEGER NOT NULL REFERENCES resource(resource_pk) ON DELETE CASCADE,
+    entity_id       TEXT NOT NULL,
+    entity_kind     TEXT NOT NULL CHECK (entity_kind IN ('dataset', 'dataservice')),
+    property_uri    TEXT NOT NULL,
+    value           TEXT NOT NULL,
+    value_kind      TEXT NOT NULL CHECK (value_kind IN ('literal', 'uri')),
+    lang            TEXT,
+    prompt_name     TEXT NOT NULL,
+    prompt_version  INTEGER NOT NULL,
+    prompt_sha256   TEXT NOT NULL,
+    model           TEXT NOT NULL,
+    proposed_at     TIMESTAMP NOT NULL
+)
+"""
+
+
+def _usage_columns(conn):
+    return {
+        r[1]: (r[2], r[3])
+        for r in conn.execute("PRAGMA table_info(proposed_property_value)")
+        if r[1] in EXPECTED_USAGE_COLUMNS
+    }
+
+
+def _database_with_old_proposal_table(path):
+    """A database with one proposal in the table layout without usage columns."""
+    conn = connect(path)
+    pk = _committed_resource(conn)
+    conn.execute("DROP TABLE proposed_property_value")
+    conn.execute(OLD_PROPOSAL_TABLE)
+    row = {"resource_pk": pk, **_theme().__dict__}
+    for name in EXPECTED_USAGE_COLUMNS:
+        del row[name]
+    conn.execute(
+        f"INSERT INTO proposed_property_value ({', '.join(row)})"
+        f" VALUES ({', '.join(':' + name for name in row)})",
+        row,
+    )
+    conn.commit()
+    conn.close()
+    return pk
+
+
+def test_a_new_database_has_nullable_usage_columns(conn):
+    assert _usage_columns(conn) == EXPECTED_USAGE_COLUMNS
+
+
+def test_connect_adds_the_usage_columns_and_keeps_the_old_rows(tmp_path, caplog):
+    path = tmp_path / "mqa.sqlite"
+    pk = _database_with_old_proposal_table(path)
+    with caplog.at_level("INFO", logger="mqa_advisor.catalogue_db"):
+        conn = connect(path)
+    assert _usage_columns(conn) == EXPECTED_USAGE_COLUMNS
+    # equal to a proposal without figures: the old values are kept and the new ones are NULL
+    assert read_proposals(conn, pk) == [_theme()]
+    assert "added the column(s) input_tokens" in caplog.text
+    conn.close()
+
+
+def test_a_second_connect_after_the_migration_changes_nothing(tmp_path, caplog):
+    path = tmp_path / "mqa.sqlite"
+    pk = _database_with_old_proposal_table(path)
+    connect(path).close()
+    before = path.read_bytes()
+    with caplog.at_level("INFO", logger="mqa_advisor.catalogue_db"):
+        conn = connect(path)
+    assert read_proposals(conn, pk) == [_theme()]
+    conn.close()
+    assert path.read_bytes() == before
+    assert "added the column" not in caplog.text
+
+
+def test_connect_completes_a_partly_altered_table(tmp_path):
+    path = tmp_path / "mqa.sqlite"
+    pk = _database_with_old_proposal_table(path)
+    raw = sqlite3.connect(path)
+    raw.execute("ALTER TABLE proposed_property_value ADD COLUMN input_tokens INTEGER")
+    raw.execute("UPDATE proposed_property_value SET input_tokens = 5")
+    raw.commit()
+    raw.close()
+    conn = connect(path)
+    assert _usage_columns(conn) == EXPECTED_USAGE_COLUMNS
+    assert read_proposals(conn, pk) == [_theme(input_tokens=5)]
+    conn.close()
+
+
+def test_usage_figures_survive_two_round_trips(conn):
+    pk = _committed_resource(conn)
+    proposal = _theme(**USAGE)
+    replace_proposals(conn, pk, [proposal])
+    replace_proposals(conn, pk, read_proposals(conn, pk))
+    assert read_proposals(conn, pk) == [proposal]
+
+
+def test_zero_usage_figures_are_stored(conn):
+    pk = _committed_resource(conn)
+    proposal = _theme(**dict.fromkeys(USAGE, 0))
+    replace_proposals(conn, pk, [proposal])
+    assert read_proposals(conn, pk) == [proposal]
+
+
+@pytest.mark.parametrize("figure", list(USAGE))
+def test_replace_proposals_rejects_a_negative_usage_figure(conn, figure):
+    pk = _committed_resource(conn)
+    replace_proposals(conn, pk, [_theme()])
+    bad = _keyword(**{figure: -1})
+    with pytest.raises(
+        ValueError, match=rf"proposal 1 .*{figure} must not be negative"
+    ):
+        replace_proposals(conn, pk, [_keyword("fine"), bad])
+    assert read_proposals(conn, pk) == [_theme()]
+
+
+def test_the_module_docstring_gives_the_counting_rule():
+    text = " ".join(catalogue_db.__doc__.split())
+    assert "count each `(resource_pk, property_uri)` once" in text
