@@ -211,7 +211,7 @@ language tag, resource skipped for no title.
 - **Prompt regression (`-m llm`, live model, needs the key):** 9 regression examples under
   `tests/fixtures/prompts/` with loose, deterministic checks (section ADR-0018). `--themes-version` and
   `--keywords-version` test a version without activating it, and each run writes a per-case report under
-  `logs/prompt_regression/`. Must include a
+  `logs/prompt_regression/`. The examples must include a
   standalone Data Service, a resource with an existing theme, and one with no description. The
   maintainer chooses the accepted themes per example; candidates are drafted for review.
 - Tests never write to real data folders.
