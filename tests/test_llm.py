@@ -227,23 +227,29 @@ def test_an_answer_cut_off_by_max_tokens_says_so(make_client):
 KEYWORDS_VALUES = {
     "title": "t",
     "description": "d",
-    "language": "en",
     "themes": "(none)",
     "existing_keywords": "(none)",
     "remaining": "3",
 }
 
 
-@pytest.mark.parametrize("language", ["en", "eng", "de"])
-def test_keywords_output_with_a_valid_language_is_accepted(make_client, language):
+def test_keywords_output_without_a_language_is_accepted(make_client):
     prompt = load_prompt("propose_keywords", 1, KEYWORDS_VALUES)
-    answer = {"keywords": ["river"], "language": language}
+    answer = {"keywords": ["river"]}
     client, _, _ = make_client([ok_response(output=answer)])
     assert client.call(prompt, resource="ds-1").output == answer
 
 
-@pytest.mark.parametrize("language", ["English", "EN", "e", "unknown", "e1", ""])
-def test_keywords_output_with_an_invalid_language_is_rejected(make_client, language):
+def test_keywords_output_with_an_unknown_extra_key_is_rejected(make_client):
+    # The rejection of `language` below comes from additionalProperties: false, so any extra key fails.
+    prompt = load_prompt("propose_keywords", 1, KEYWORDS_VALUES)
+    client, _, _ = make_client([ok_response(output={"keywords": ["river"], "x": 1})])
+    with pytest.raises(LLMResponseError, match="Additional properties"):
+        client.call(prompt, resource="ds-1")
+
+
+@pytest.mark.parametrize("language", ["en", "eng", ""])
+def test_keywords_output_with_a_language_is_rejected(make_client, language):
     prompt = load_prompt("propose_keywords", 1, KEYWORDS_VALUES)
     client, _, _ = make_client(
         [ok_response(output={"keywords": ["river"], "language": language})]

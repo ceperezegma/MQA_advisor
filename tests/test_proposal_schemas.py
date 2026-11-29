@@ -1,7 +1,5 @@
 """Tests for the output schemas of the theme/keyword proposals."""
 
-import re
-
 import pytest
 
 from mqa_advisor import proposal_schemas
@@ -20,9 +18,8 @@ KEYWORDS_V1 = {
     "type": "object",
     "properties": {
         "keywords": {"type": "array", "items": {"type": "string"}, "minItems": 1},
-        "language": {"type": "string", "pattern": "^[a-z]{2,3}$"},
     },
-    "required": ["keywords", "language"],
+    "required": ["keywords"],
     "additionalProperties": False,
 }
 
@@ -41,12 +38,11 @@ def test_schemas_have_no_max_items():
         assert "maxItems" not in str(output_schema(*key))
 
 
-def test_language_accepts_two_or_three_lowercase_letters():
-    pattern = output_schema("propose_keywords", 1)["properties"]["language"]["pattern"]
-    for good in ("en", "eng", "de"):
-        assert re.fullmatch(pattern, good)
-    for bad in ("EN", "e", "engl", "e1", "", "en "):
-        assert not re.fullmatch(pattern, bad)
+def test_keywords_schema_has_no_language_field():
+    # The keywords are always English, so the model does not report a language (issue #35).
+    schema = output_schema("propose_keywords", 1)
+    assert "language" not in schema["properties"]
+    assert schema["additionalProperties"] is False
 
 
 def test_each_call_returns_an_independent_copy():

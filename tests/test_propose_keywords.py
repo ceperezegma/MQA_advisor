@@ -84,9 +84,9 @@ def themes(existing=(), proposed=(), status="ok") -> ThemeResult:
     )
 
 
-def answer(*keywords: str, language="en") -> BackendResponse:
+def answer(*keywords: str) -> BackendResponse:
     return BackendResponse(
-        output={"keywords": list(keywords), "language": language},
+        output={"keywords": list(keywords)},
         raw_response="[]",
         input_tokens=100,
         cached_tokens=0,
@@ -205,7 +205,7 @@ def test_valid_answer_and_prompt_content(vocabulary):
     assert result.prompt.name == "propose_keywords"
     request = backend.requests[0]
     assert "Air quality" in request.user and "Hourly NO2 values" in request.user
-    assert "Language to write the keywords in: eng" in request.user
+    assert "Language to write" not in request.user
     assert asked_for(backend) == 8
     assert "Pollution" in request.user  # existing keywords are listed
 
@@ -325,20 +325,57 @@ def test_theme_uri_outside_the_vocabulary_is_skipped(vocabulary):
 # --- language ----------------------------------------------------------------------------------
 
 
-def test_tagged_title_gives_its_own_tag(vocabulary):
-    result, _ = run(resource(), vocabulary, answer("Noise", language="en"))
-    assert (result.lang, result.lang_inferred) == ("eng", False)
-
-
-def test_untagged_title_uses_the_model_language(vocabulary, caplog):
-    item = resource(
-        titles=((None, "Air quality"),), descriptions=(("fra", "Valeurs horaires"),)
-    )
+@pytest.mark.parametrize(
+    "titles",
+    [
+        (("eng", "Air quality"),),
+        (("deu", "Luftqualität"),),
+        (("bg-t-en-t0-mtec", "Качество на въздуха"),),
+        ((None, "Calidad del aire"),),
+    ],
+    ids=["english tag", "other language", "machine-translated tag", "untagged"],
+)
+def test_the_language_is_always_english(vocabulary, titles, caplog):
     with caplog.at_level(logging.INFO):
-        result, backend = run(item, vocabulary, answer("Noise", language="en"))
-    assert (result.lang, result.lang_inferred) == ("en", True)
-    assert "Language to write the keywords in: unknown" in backend.requests[0].user
-    assert "inferred" in caplog.text
+        result, backend = run(resource(titles=titles), vocabulary, answer("Noise"))
+    assert result.status == "ok" and result.lang == "en"
+    assert "Language to write" not in backend.requests[0].user
+    assert "inferred" not in caplog.text
+
+
+@pytest.mark.parametrize("words", [("данни", "Noise"), ("Qualité", "Noise")])
+def test_keywords_outside_the_english_alphabet_warn_but_are_kept(vocabulary, words):
+    result, _ = run(resource(), vocabulary, answer(*words))
+    assert (result.status, result.keywords, result.lang) == ("ok", words, "en")
+    [issue] = result.issues
+    assert issue.severity == "warning" and words[0] in issue.message
+    assert "Noise" not in issue.message  # only the suspect keyword is named
+
+
+def test_plain_english_keywords_raise_no_alphabet_warning(vocabulary):
+    result, _ = run(resource(), vocabulary, answer("Air quality", "NO2 - hourly (EU)"))
+    assert result.issues == ()
+
+
+def test_the_prompt_says_existing_keywords_in_any_language_are_not_repeated(vocabulary):
+    _, backend = run(
+        resource(keywords=kw("Wasserqualität")), vocabulary, answer("Noise")
+    )
+    user = " ".join(backend.requests[0].user.split())  # the sentence wraps in the file
+    assert "Wasserqualität" in user and "as a translation into English" in user
+
+
+def test_a_result_without_keywords_has_no_language(vocabulary):
+    skipped, _ = run(resource(keywords=kw(*[f"k{i}" for i in range(10)])), vocabulary)
+    failed, _ = run(resource(), vocabulary, LLMCallError("boom"))
+    exhausted, _ = run(
+        resource(keywords=kw("Noise")), vocabulary, *[answer("noise")] * 4
+    )
+    assert [(r.status, r.lang) for r in (skipped, failed, exhausted)] == [
+        ("skipped", None),
+        ("error", None),
+        ("error", None),
+    ]
 
 
 def test_prompt_cap_mismatch_raises_before_any_call(vocabulary, monkeypatch):
@@ -377,8 +414,7 @@ def test_non_english_title_is_the_working_language(vocabulary):
     result, backend = run(item, vocabulary, answer("bruit"))
     user = backend.requests[0].user
     assert "Luftqualität" in user and "Qualité" not in user  # alphabetically first tag
-    assert "Language to write the keywords in: deu" in user
-    assert (result.lang, result.lang_inferred) == ("deu", False)
+    assert result.lang == "en"  # the keywords are English whatever the title's language
 
 
 def test_success_on_the_fourth_call(vocabulary):
@@ -407,12 +443,6 @@ def test_exhausted_retries_log_at_error_level(vocabulary, caplog):
         run(resource(keywords=kw("Noise")), vocabulary, *[answer("noise")] * 4)
     errors = [r for r in caplog.records if r.levelno == logging.ERROR]
     assert len(errors) == 1 and "d1" in errors[0].getMessage()
-
-
-def test_tagged_title_logs_no_inferred_language(vocabulary, caplog):
-    with caplog.at_level(logging.INFO):
-        run(resource(), vocabulary, answer("Noise"))
-    assert "inferred" not in caplog.text
 
 
 def test_ten_keywords_log_no_warning(vocabulary, caplog):

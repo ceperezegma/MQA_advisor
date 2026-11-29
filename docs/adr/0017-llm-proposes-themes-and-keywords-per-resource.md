@@ -52,6 +52,7 @@ to reverse or surprising.
 - "Missing theme" no longer means "no `dcat:theme` row": a resource whose themes are all outside
   the vocabulary still gets in-vocabulary proposals, which is stricter than the MQA metric
   (`categoryAvailability` only checks that the property is set).
-- Language tags: stored keywords use the same ISO 639-3 style tag as the data (`eng`); `en` and
-  `eng` are both read as English. If proposals are ever exported to RDF/DCAT-AP, converting to
-  2-letter tags happens at export, in one place.
+- Language tags: proposed keywords are always English and stored with `en` (issue #35; they were first
+  stored with the title's own tag, such as `eng`). Existing keywords keep their own tags, and `en` and
+  `eng` are both read as English. If proposals are ever exported to RDF/DCAT-AP, converting tags
+  happens at export, in one place.

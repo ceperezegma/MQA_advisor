@@ -64,7 +64,8 @@ the SQLite database in `fetched_catalogues_data/mqa.sqlite`. Test fixtures live 
   the one whose id starts with `http://data.europa.eu/88u/`), the language rule, code validation, and
   `propose_themes()` (up to 3 retries of an empty answer, returns a `ThemeResult`; writes nothing), and
   `propose_keywords()` (existing keywords of any language count toward the cap of 10, the effective themes are the
-  context, stored language = the title's tag or the model's code; returns a `KeywordResult`; writes nothing).
+  context; the keywords are always English and stored with language `en`, whatever the title's language; returns a
+  `KeywordResult`; writes nothing).
 - `propose_step.py` — the `propose` step: `run_propose()` reads the resources (main thread), runs the theme and
   keyword proposals in a thread pool, saves each result with `replace_proposals` from the main thread in resource-id
   order, writes `propose_report.xlsx` and raises `ProposeIncompleteError` after that if any `error` exists; `DryRunClient`

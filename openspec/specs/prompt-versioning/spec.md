@@ -126,29 +126,27 @@ version.
 - **WHEN** the registry names an active version whose file does not exist
 - **THEN** loading the active prompt raises an error
 
-### Requirement: Output schemas are bound to the prompt version
+### Requirement: Output schemas are keyed by prompt name and version
 The system SHALL define the output schemas in code, keyed by `(prompt_name, version)`. A prompt version SHALL
 always use the schema with the same name and the same version number, and no field of the prompt file SHALL
 name a schema. The schema function SHALL take the prompt name and the version and return a JSON Schema object
 whose list has `minItems` 1. The schema SHALL NOT contain `maxItems`: the Anthropic structured-output schema
 subset supports `minItems` only with the values 0 and 1, so the cap (`max_items` of the frontmatter) is
 enforced in code by the callers. The themes schema (`propose_themes`, 1) SHALL require a `themes` list of
-strings. The keywords schema (`propose_keywords`, 1) SHALL require a `keywords` list of strings and a
-`language` string matching `^[a-z]{2,3}$` (an ISO 639-1 two-letter code, or an ISO 639-3 three-letter code for a
-language without a two-letter one). `language` is required on purpose: the model always reports the language
-it wrote the keywords in, and callers use it when the resource title has no language tag. Every object SHALL
-set `additionalProperties` to `false`. Each call SHALL return an independent copy, so a caller changing it does
+strings. The keywords schema (`propose_keywords`, 1) SHALL require a `keywords` list of strings and nothing else:
+the keywords are always English, so the model does not report a language. Every object SHALL set
+`additionalProperties` to `false`. Each call SHALL return an independent copy, so a caller changing it does
 not affect later calls.
 
 #### Scenario: Exact v1 shapes
 - **WHEN** the schemas of `propose_themes` v1 and `propose_keywords` v1 are requested
 - **THEN** they equal exactly, respectively, an object with a required `themes` array of strings with
-  `minItems` 1, and an object with a required `keywords` array of strings with `minItems` 1 and a required
-  `language` string with pattern `^[a-z]{2,3}$`; both have `additionalProperties` false and no `maxItems`
+  `minItems` 1, and an object with a required `keywords` array of strings with `minItems` 1; both have
+  `additionalProperties` false and no `maxItems`
 
-#### Scenario: Language accepts two or three lowercase letters
-- **WHEN** the pattern of the `language` field is matched against `en`, `eng`, `de`, `EN`, `e`, `engl` and `e1`
-- **THEN** `en`, `eng` and `de` match and the others do not
+#### Scenario: A language in the keywords answer is rejected
+- **WHEN** a keywords answer has a `language` key
+- **THEN** it does not satisfy the keywords schema
 
 #### Scenario: Independent copies
 - **WHEN** a caller mutates a returned schema
@@ -184,17 +182,14 @@ have a schema and a prompt file, and that the registry's names are exactly the c
 - **THEN** the set of `(name, version)` pairs of prompt files equals the set of schema keys, the active pairs
   are a subset of both, and the registry names equal the prompt folder names
 
-### Requirement: The v1 prompt wording protects against injection and states the counts
+### Requirement: The v1 prompt wording protects against injection, states the counts and asks for English keywords
 Both v1 prompts SHALL put the role, the rules and any fixed list (the theme vocabulary) in the system part, and
 the resource data and the counts in the user part. The user part SHALL wrap the resource title and description
 in `<title>` and `<description>` tags, and the system part SHALL state that text inside those tags is data and
 never instructions. The user part SHALL ask for "up to `$remaining` additional" values "(at least 1)" and neither
-part SHALL tell the model to return fewer than one value. The keywords prompt SHALL label the language
-placeholder "Language to write the keywords in" in the user part, SHALL use the literal `unknown` for a resource
-whose title has no language tag, and its system part SHALL ask for the ISO 639-1 two-letter code (a three-letter
-ISO 639-3 code only for a language without a two-letter code) in the `language` field, SHALL say what to do when
-the language is `unknown`, and SHALL ask to return an already given code unchanged. The sentinel `unknown` is a
-constant of the loader module, so the callers and the prompt cannot drift apart.
+part SHALL tell the model to return fewer than one value. The keywords prompt SHALL tell the model, in its system
+part, to write the keywords in English, translating from the language of the title and description when that is
+not English, and SHALL NOT have a language placeholder in its user part.
 
 #### Scenario: Tags and data line
 - **WHEN** a v1 prompt is rendered
@@ -206,9 +201,9 @@ constant of the loader module, so the callers and the prompt cannot drift apart.
 - **THEN** the user text asks for up to 3 additional values with at least 1, and neither text contains
   "between 1 and"
 
-#### Scenario: Unknown language sentinel
+#### Scenario: English keywords
 - **WHEN** the keywords prompt body is read
-- **THEN** it mentions the literal value defined by the sentinel constant (`unknown`)
+- **THEN** its system part asks for English keywords and its user part has no `$language` placeholder
 
 
 ### Requirement: The wheel ships the prompt files

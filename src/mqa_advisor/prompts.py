@@ -27,10 +27,6 @@ PROMPTS_DIR = Path(__file__).parent / "prompts"
 # never depends on this registry.
 ACTIVE: dict[str, int] = {"propose_themes": 1, "propose_keywords": 1}
 
-# The value callers pass as $language when the resource title has no language tag. The keywords prompt
-# tells the model what to do with this exact word, and a test pins that the prompt mentions it.
-UNKNOWN_LANGUAGE = "unknown"
-
 _DELIMITER = "+++"
 _USER_SEPARATOR = (
     "---USER---"  # the line between the system part and the user part of the body

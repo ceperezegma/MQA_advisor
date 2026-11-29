@@ -14,6 +14,7 @@ from pathlib import Path
 from mqa_advisor.llm import LLMClient
 from mqa_advisor.propose import (
     KEYWORD_CAP,
+    KEYWORD_LANGUAGE,
     THEME_CAP,
     KeywordResult,
     ResourceText,
@@ -42,8 +43,6 @@ class Example:
     accepted_themes: frozenset[str]  # vocabulary codes, at least one must be proposed
     # Optional regex every new keyword must fully match (the script or alphabet of the language).
     keyword_pattern: str | None
-    # Primary subtag the model must infer for an untagged title (e.g. "es"); None for a tagged one.
-    expected_language: str | None
 
     def resource(self) -> ResourceText:
         """The example as the resource the proposal functions read from the database."""
@@ -74,16 +73,12 @@ def load_examples(path: Path = EXAMPLES_PATH) -> list[Example]:
             existing_keywords=tuple(o["existing_keywords"]),
             accepted_themes=frozenset(o["accepted_themes"]),
             keyword_pattern=o.get("keyword_pattern"),
-            expected_language=o.get("expected_language"),
         )
         for o in json.loads(path.read_text(encoding="utf-8"))
     ]
     names = [e.name for e in examples]
     if len(set(names)) != len(names):
         raise ValueError(f"duplicate example names in {path}")
-    for e in examples:
-        if (e.title_language is None) != (e.expected_language is not None):
-            raise ValueError(f"{e.name}: expected_language is for untagged titles only")
     return examples
 
 
@@ -135,24 +130,16 @@ def check_example(
     limit = KEYWORD_CAP - keywords.existing_count
     if not 1 <= len(keywords.keywords) <= limit:
         fail("number of new keywords", f"{len(keywords.keywords)}, expected 1..{limit}")
-    if example.title_language is not None:
-        if keywords.lang != example.title_language:
-            fail(
-                "keyword language",
-                f"{keywords.lang!r}, expected the title's {example.title_language!r}",
-            )
-    elif not keywords.lang_inferred or (
-        (keywords.lang or "").lower().split("-")[0] != example.expected_language
-    ):
-        # An untagged title: the model names the language and it must be the one the example expects.
-        fail(
-            "keyword language",
-            f"{keywords.lang!r} inferred, expected {example.expected_language!r}",
-        )
+    if keywords.lang != KEYWORD_LANGUAGE:
+        fail("keyword language", f"{keywords.lang!r}, expected {KEYWORD_LANGUAGE!r}")
+    # The keywords are English whatever the title's language. The pattern (the plain English alphabet) is the
+    # only check on the text itself: it catches Cyrillic or accented words, not an English-looking wrong
+    # language. It is strict on purpose: it must reject accented Spanish words. A proper name with an accent
+    # (Zürich) in an English keyword would fail it, so an example with one needs its own wider pattern.
     if example.keyword_pattern and (
         bad := [
             k for k in keywords.keywords if not re.fullmatch(example.keyword_pattern, k)
         ]
     ):
-        fail("keywords in the title's language", f"no {example.keyword_pattern}: {bad}")
+        fail("English keywords", f"no {example.keyword_pattern}: {bad}")
     return failures

@@ -29,13 +29,10 @@ def _keywords_v1() -> dict[str, Any]:
     return {
         "type": "object",
         "properties": {
+            # No language field: the keywords are always English (design section 3.1).
             "keywords": {"type": "array", "items": {"type": "string"}, "minItems": 1},
-            # Required on purpose: the model always reports the language it wrote the keywords in, and
-            # the caller uses it when the resource title has no language tag. ISO 639-1 (2 letters) is
-            # what the prompt asks for; 3 letters (ISO 639-3) cover a language without a 2-letter code.
-            "language": {"type": "string", "pattern": "^[a-z]{2,3}$"},
         },
-        "required": ["keywords", "language"],
+        "required": ["keywords"],
         "additionalProperties": False,
     }
 

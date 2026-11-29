@@ -84,7 +84,7 @@ class ScriptedBackend:
         if request.tool_name == "propose_themes":
             output = {"themes": self.themes}
         else:
-            output = {"keywords": self.keywords, "language": "eng"}
+            output = {"keywords": self.keywords}
         return BackendResponse(output, "{}", 100, 0, 10)
 
     def close(self):
@@ -208,7 +208,7 @@ def test_stores_themes_and_keywords_and_warns_about_a_resource_without_title(go,
     assert values_of(conn, "d2", "keyword") == ["alpha", "beta"]
     assert {(r[3], r[4]) for r in rows if r[1].endswith("#theme")} == {("uri", None)}
     assert {(r[3], r[4]) for r in rows if r[1].endswith("#keyword")} == {
-        ("literal", "eng")
+        ("literal", "en")
     }
     assert {r[5] for r in rows} == {"propose_themes", "propose_keywords"}
     assert (summary.resources, summary.stored, summary.skipped, summary.failed) == (
@@ -764,6 +764,13 @@ def test_the_dry_run_answer_has_the_number_of_themes_asked_for_and_no_existing_o
     user = "Existing:\nTRAN — Transport\n\nReturn up to 2 additional themes."
     themes = client.call(prompt("propose_themes", user), resource="r").output["themes"]
     assert len(themes) == 2 and "TRAN" not in themes
+
+
+def test_the_dry_run_keywords_answer_has_no_language():
+    client = DryRunClient(load_vocabulary())
+    user = "Return up to 3 additional keywords (at least 1)."
+    output = client.call(prompt("propose_keywords", user), resource="r").output
+    assert output == {"keywords": ["dry run keyword"]}
 
 
 def test_the_dry_run_fails_loudly_when_the_prompt_no_longer_says_how_many():
