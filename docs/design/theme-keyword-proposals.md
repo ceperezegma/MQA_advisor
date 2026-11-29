@@ -99,7 +99,14 @@ CREATE TABLE IF NOT EXISTS proposed_property_value (
     prompt_version  INTEGER NOT NULL,
     prompt_sha256   TEXT NOT NULL,
     model           TEXT NOT NULL,
-    proposed_at     TIMESTAMP NOT NULL   -- UTC
+    proposed_at     TIMESTAMP NOT NULL,  -- UTC
+    -- usage of the theme or keyword proposal this row is part of (see below); NULL: no figures
+    input_tokens    INTEGER,             -- uncached input
+    cached_tokens   INTEGER,             -- input read from the prompt cache
+    output_tokens   INTEGER,
+    cost_usd        REAL,                -- estimate (committed price table)
+    latency_s       REAL,                -- seconds
+    calls           INTEGER              -- model calls, empty answers retried included
 );
 CREATE INDEX IF NOT EXISTS proposed_property_value_resource
     ON proposed_property_value (resource_pk, property_uri);
@@ -109,6 +116,24 @@ CREATE INDEX IF NOT EXISTS proposed_property_value_resource
 a schema change. Themes are `uri` rows with the authority URI; keywords are `literal` rows. The
 cascade means a reload of the catalogue deletes the proposals: the database always mirrors the
 folder (ADR-0017). Re-running `propose` replaces the proposals of each resource it processes.
+
+**Usage figures.** The last six columns belong to the *theme proposal* or the *keyword proposal* of one
+resource (all the rows of that Property from one run), summed over its calls (retries included); the two
+are counted separately. `calls` counts model calls, not the SDK's HTTP retries, whose time is inside
+`latency_s`. The figures are repeated on every one of those rows, so **to total them, count each
+`(resource_pk, property_uri)` once; do not SUM over all rows**:
+
+```sql
+SELECT SUM(cost_usd) FROM (
+    SELECT DISTINCT resource_pk, property_uri, cost_usd FROM proposed_property_value
+);
+```
+
+The total covers the stored rows only: a theme or keyword proposal that failed or was skipped stores no
+row, so the run log total is the one for what a run cost. A row kept from an earlier run (its new call
+failed) keeps its original figures. `connect()` adds the columns to an existing database with
+`ALTER TABLE ... ADD COLUMN`; its earlier rows have NULL figures. `SUM` ignores NULLs, so on such a
+database the query above leaves those rows out of the total without saying so.
 
 ## 6. Prompts
 
