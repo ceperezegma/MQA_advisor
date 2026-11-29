@@ -96,5 +96,6 @@ To move a prompt to v2:
 
     uv run pytest                  # unit tests
     uv run pytest -m integration   # needs network (and PPE credentials for PPE)
-    uv run pytest -m integration tests/test_prompt_regression_integration.py   # live prompt regression, needs ANTHROPIC_API_KEY
+    uv run pytest -m llm           # live prompt regression, needs ANTHROPIC_API_KEY; report in logs/prompt_regression/
+    uv run pytest -m llm --themes-version 1 --keywords-version 1   # test chosen versions without activating them
     uv run ruff check src tests

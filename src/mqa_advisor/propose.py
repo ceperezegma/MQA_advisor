@@ -317,7 +317,10 @@ class ThemeResult:
 
 
 def propose_themes(
-    resource: ResourceText, client: LLMClient, vocabulary: Vocabulary
+    resource: ResourceText,
+    client: LLMClient,
+    vocabulary: Vocabulary,
+    version: int | None = None,
 ) -> ThemeResult:
     """Propose between 1 and (5 - existing) new themes for ``resource`` (design section 3).
 
@@ -325,7 +328,9 @@ def propose_themes(
     in-vocabulary themes (without one). An answer with nothing valid left is retried up to 3 times; a failed
     call (``LLMError``) ends at once. Both give an ``error`` result with no themes.
 
-    Raises ``PromptError`` when the active prompt cannot be loaded or its ``max_items`` is not the theme cap:
+    ``version`` picks a prompt version without activating it; None is the active one.
+
+    Raises ``PromptError`` when the prompt cannot be loaded or its ``max_items`` is not the theme cap:
     a broken prompt is a setup error for the whole run, not a problem of one resource.
     """
     resource_id = resource.resource_id
@@ -366,7 +371,7 @@ def propose_themes(
 
     prompt = load_prompt(
         THEMES_PROMPT,
-        active_version(THEMES_PROMPT),
+        version if version is not None else active_version(THEMES_PROMPT),
         {
             "vocabulary": "\n".join(format_entries(vocabulary)),
             "title": text.title,
@@ -478,6 +483,7 @@ def propose_keywords(
     client: LLMClient,
     theme_result: ThemeResult | None,
     vocabulary: Vocabulary,
+    version: int | None = None,
 ) -> KeywordResult:
     """Propose between 1 and (10 - existing) new keywords for ``resource`` (design section 3, step 4).
 
@@ -490,7 +496,9 @@ def propose_keywords(
     The model is asked for English keywords, whatever the title's language, and an ``ok`` result always has
     ``lang`` ``KEYWORD_LANGUAGE`` (nothing checks that the model obeyed).
 
-    Raises ``PromptError`` when the active prompt cannot be loaded or its ``max_items`` is not the keyword cap.
+    ``version`` picks a prompt version without activating it; None is the active one.
+
+    Raises ``PromptError`` when the prompt cannot be loaded or its ``max_items`` is not the keyword cap.
     """
     resource_id = resource.resource_id
     issues: list[Issue] = []
@@ -540,7 +548,7 @@ def propose_keywords(
 
     prompt = load_prompt(
         KEYWORDS_PROMPT,
-        active_version(KEYWORDS_PROMPT),
+        version if version is not None else active_version(KEYWORDS_PROMPT),
         {
             "title": text.title,
             "description": text.description,

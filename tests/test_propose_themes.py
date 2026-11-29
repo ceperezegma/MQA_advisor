@@ -21,9 +21,10 @@ from mqa_advisor.llm import (
     LLMResponseError,
     RunLog,
 )
-from mqa_advisor.prompts import PromptError, active_version, load_prompt
+from mqa_advisor.prompts import ACTIVE, PromptError, active_version, load_prompt
 from mqa_advisor.propose import (
     OWN_DATASET_PREFIX,
+    THEMES_PROMPT,
     ResourceText,
     choose_language,
     existing_themes,
@@ -714,3 +715,37 @@ def test_nothing_is_written_to_the_database(conn, folder, vocabulary):
     # The related dataset's AGRI is not an existing theme of d1.
     assert result.existing_themes == (uri("ENVI"),)
     assert conn.total_changes == changes
+
+
+# --- the prompt version ------------------------------------------------------------------------
+
+
+def run_version(version, backend, vocabulary):
+    with RunLog("cat", enabled=False) as run_log:
+        return propose_themes(
+            resource(), LLMClient(backend, run_log), vocabulary, version
+        )
+
+
+def test_without_a_version_the_active_one_is_called(vocabulary):
+    result, _ = run(resource(), vocabulary, answer("ENVI"))
+    assert result.prompt.version == active_version(THEMES_PROMPT)
+
+
+def test_an_explicit_version_is_called_without_activating_it(vocabulary, monkeypatch):
+    # The active version has no file: only the version asked for can load.
+    monkeypatch.setitem(ACTIVE, THEMES_PROMPT, 99)
+    result = run_version(1, FakeBackend([answer("ENVI")]), vocabulary)
+    assert (result.status, result.prompt.version) == ("ok", 1)
+    assert result.prompt.sha256
+    assert ACTIVE[THEMES_PROMPT] == 99
+    with pytest.raises(PromptError, match="version 99"):
+        run(resource(), vocabulary)
+
+
+@pytest.mark.parametrize("version", [99, 0])  # 0 must not fall back to the active one
+def test_an_unknown_version_raises_before_any_call(vocabulary, version):
+    backend = FakeBackend([answer("ENVI")])
+    with pytest.raises(PromptError, match=f"version {version}"):
+        run_version(version, backend, vocabulary)
+    assert backend.requests == []
