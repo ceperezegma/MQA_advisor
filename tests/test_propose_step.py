@@ -458,8 +458,8 @@ THEME_TOKENS = (1000, 100, 20)  # input, cached, output
 KEYWORD_TOKENS = (2000, 200, 40)
 
 
-def answer(output, tokens):
-    return BackendResponse(output, "{}", *tokens)
+def answer(output, tokens, attempt=1):
+    return BackendResponse(output, "{}", *tokens, attempt=attempt)
 
 
 def cost_of(*calls):
@@ -540,6 +540,75 @@ def test_a_retried_proposal_stores_the_sums_of_its_calls(go, conn, monkeypatch):
         (*KEYWORD_TOKENS, cost_of(KEYWORD_TOKENS), 7.0, 1)
     ]
     assert (summary.calls, summary.input_tokens) == (3, 3500)
+
+
+def test_calls_counts_model_calls_not_the_http_attempts(go, conn):
+    backend = FakeBackend(
+        [
+            answer({"themes": ["AGRI"]}, THEME_TOKENS, attempt=3),
+            answer({"keywords": ["alpha"]}, KEYWORD_TOKENS, attempt=3),
+        ]
+    )
+
+    summary = go(backend, limit=1, workers=1)
+
+    assert [row.calls for row in rows_of(conn, "d1", "theme")] == [1]
+    assert [row.calls for row in rows_of(conn, "d1", "keyword")] == [1]
+    assert summary.calls == 2
+
+
+def test_the_totals_include_the_answered_calls_of_a_failed_proposal(go, conn):
+    wasted = (500, 10, 7)
+    backend = FakeBackend(
+        [
+            answer({"themes": ["NOPE"]}, wasted),  # answered, nothing valid
+            LLMCallError("the API is down"),  # the retry fails
+            answer({"keywords": ["alpha"]}, KEYWORD_TOKENS),
+        ]
+    )
+
+    with pytest.raises(ProposeIncompleteError) as raised:
+        go(backend, limit=1, workers=1)
+
+    summary = raised.value.summary
+    assert (summary.input_tokens, summary.cached_tokens) == (2500, 210)
+    assert (summary.output_tokens, summary.calls) == (47, 3)
+    assert rows_of(conn, "d1", "theme") == []
+    assert [
+        (row.input_tokens, row.calls) for row in rows_of(conn, "d1", "keyword")
+    ] == [(2000, 1)]
+
+
+def test_the_log_line_of_a_resource_gives_the_cost_of_both_proposals(go, caplog):
+    backend = FakeBackend(
+        [
+            answer({"themes": ["AGRI"]}, THEME_TOKENS),
+            answer({"keywords": ["alpha"]}, KEYWORD_TOKENS),
+        ]
+    )
+    both = sum(
+        llm.estimate_cost("claude-haiku-5-5", *tokens)
+        for tokens in (THEME_TOKENS, KEYWORD_TOKENS)
+    )
+
+    with caplog.at_level(logging.INFO, logger="mqa_advisor.propose_step"):
+        go(backend, limit=1, workers=1)
+
+    assert (
+        f"resource d1: 2 call(s), 2 item(s) stored, estimated cost USD {both:.6f}"
+        in caplog.messages
+    )
+
+
+def test_a_dry_run_adds_up_the_cost_of_every_call(
+    conn, data_dir, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(propose_step, "estimate_cost", lambda *args: 0.001)
+
+    summary = dry_run(conn, data_dir, tmp_path)
+
+    assert summary.calls == 4
+    assert summary.cost_usd == pytest.approx(0.004)
 
 
 def test_a_failed_keyword_call_keeps_the_earlier_rows_and_their_usage(go, conn):

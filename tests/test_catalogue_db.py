@@ -514,18 +514,50 @@ def test_a_second_connect_after_the_migration_changes_nothing(tmp_path, caplog):
     assert "added the column" not in caplog.text
 
 
-def test_connect_completes_a_partly_altered_table(tmp_path):
+@pytest.mark.parametrize("present", ["input_tokens", "cost_usd", "calls"])
+def test_connect_completes_a_partly_altered_table(tmp_path, present):
     path = tmp_path / "mqa.sqlite"
     pk = _database_with_old_proposal_table(path)
     raw = sqlite3.connect(path)
-    raw.execute("ALTER TABLE proposed_property_value ADD COLUMN input_tokens INTEGER")
-    raw.execute("UPDATE proposed_property_value SET input_tokens = 5")
+    sql_type, _ = EXPECTED_USAGE_COLUMNS[present]
+    raw.execute(f"ALTER TABLE proposed_property_value ADD COLUMN {present} {sql_type}")
+    raw.execute(f"UPDATE proposed_property_value SET {present} = 5")
     raw.commit()
     raw.close()
     conn = connect(path)
     assert _usage_columns(conn) == EXPECTED_USAGE_COLUMNS
-    assert read_proposals(conn, pk) == [_theme(input_tokens=5)]
+    assert read_proposals(conn, pk) == [_theme(**{present: 5})]
     conn.close()
+
+
+def test_a_migrated_database_keeps_working(tmp_path):
+    path = tmp_path / "mqa.sqlite"
+    pk = _database_with_old_proposal_table(path)
+    raw = sqlite3.connect(path)
+    _add_value(raw, pk)
+    raw.commit()
+    raw.close()
+    conn = connect(path)
+    assert "proposed_property_value_resource" in _names(conn, "index")
+    assert conn.execute("SELECT COUNT(*) FROM resource").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM property_value").fetchone()[0] == 1
+    replace_proposals(conn, pk, [_theme(**USAGE)])
+    assert read_proposals(conn, pk) == [_theme(**USAGE)]
+    conn.execute("DELETE FROM resource WHERE resource_pk = ?", (pk,))
+    conn.commit()
+    assert read_proposals(conn, pk) == []
+    conn.close()
+
+
+def test_each_usage_figure_is_stored_in_the_column_of_its_name(conn):
+    # Read with SQL by name: a round trip would not notice two values swapped on write and on read.
+    pk = _committed_resource(conn)
+    replace_proposals(conn, pk, [_theme(**USAGE)])
+    row = conn.execute(
+        "SELECT input_tokens, cached_tokens, output_tokens, cost_usd, latency_s, calls"
+        " FROM proposed_property_value"
+    ).fetchone()
+    assert row == (700, 20, 30, 0.000085, 1.25, 2)
 
 
 def test_usage_figures_survive_two_round_trips(conn):
@@ -543,11 +575,14 @@ def test_zero_usage_figures_are_stored(conn):
     assert read_proposals(conn, pk) == [proposal]
 
 
-@pytest.mark.parametrize("figure", list(USAGE))
-def test_replace_proposals_rejects_a_negative_usage_figure(conn, figure):
+@pytest.mark.parametrize(
+    ("figure", "value"),
+    [*((name, -1) for name in USAGE), ("cost_usd", -1e-9), ("latency_s", -0.001)],
+)
+def test_replace_proposals_rejects_a_negative_usage_figure(conn, figure, value):
     pk = _committed_resource(conn)
     replace_proposals(conn, pk, [_theme()])
-    bad = _keyword(**{figure: -1})
+    bad = _keyword(**{figure: value})
     with pytest.raises(
         ValueError, match=rf"proposal 1 .*{figure} must not be negative"
     ):
@@ -557,4 +592,7 @@ def test_replace_proposals_rejects_a_negative_usage_figure(conn, figure):
 
 def test_the_module_docstring_gives_the_counting_rule():
     text = " ".join(catalogue_db.__doc__.split())
+    assert "`proposed_property_value`" in text
+    assert "references `resource` with `ON DELETE CASCADE`" in text
+    assert "a reload deletes the proposals" in text
     assert "count each `(resource_pk, property_uri)` once" in text

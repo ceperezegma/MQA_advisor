@@ -127,7 +127,7 @@ The module SHALL provide a function that returns the stored proposals of one res
 - **THEN** the figures are the same each time
 
 ### Requirement: Module documentation covers the proposal table
-The module docstring of `catalogue_db.py` SHALL mention `proposed_property_value`, state that it references `resource` with `ON DELETE CASCADE`, say that a reload deletes the proposals of the resources it replaces, and say that the usage figures belong to one proposal and are repeated on its rows, so a total counts each `(resource_pk, property_uri)` once.
+The module docstring of `catalogue_db.py` SHALL mention `proposed_property_value`, state that it references `resource` with `ON DELETE CASCADE`, say that a reload deletes the proposals of the resources it replaces, and say that the usage figures belong to a resource's theme or keyword proposal and are repeated on all its rows, so a total counts each `(resource_pk, property_uri)` once.
 
 #### Scenario: Docstring
 - **WHEN** the module docstring is read

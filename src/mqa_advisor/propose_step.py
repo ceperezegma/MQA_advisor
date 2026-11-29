@@ -5,8 +5,8 @@ Design doc ``docs/design/theme-keyword-proposals.md`` sections 7 and 8, OpenSpec
 ``run_propose`` reads the resources of one catalogue from the database (main thread), proposes themes and then
 keywords for each one in a thread pool (``propose.propose_themes`` / ``propose_keywords``, which never touch
 SQLite), and saves the results with ``replace_proposals`` from the main thread only, in resource-id order, so a
-run stores the same rows for any number of workers. Every stored row carries the usage of its own proposal
-(``ProposalUsage``): the theme and the keyword proposal of a resource are counted separately.
+run stores the same rows for any number of workers. Every stored row carries a ``ProposalUsage``: that of the
+theme proposal or of the keyword proposal of its resource, which are counted separately.
 
 Everything that goes wrong for one resource (a failed call, an unreadable resource, a result that cannot be
 stored, an unexpected exception) becomes an ``error`` of that resource and the run goes on; only a ``PromptError``
@@ -195,7 +195,7 @@ class _Caller(Protocol):
 
 @dataclass(frozen=True)
 class ProposalUsage:
-    """What the answered calls of one proposal used. The field names are those of ``ProposedValue``."""
+    """What the answered calls of a theme or keyword proposal used. The fields are named as in ``ProposedValue``."""
 
     input_tokens: int = 0
     cached_tokens: int = 0
@@ -216,7 +216,7 @@ class ProposalUsage:
 
 
 class _CountingClient:
-    """Wraps a client for one proposal and sums the usage of its answered calls."""
+    """Wraps a client for a theme or keyword proposal and sums the usage of its answered calls."""
 
     def __init__(self, client: _Caller):
         self._client = client

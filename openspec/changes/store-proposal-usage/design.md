@@ -17,8 +17,10 @@ no change to the report, the summary or the log; no general migration framework.
 - **Columns on `proposed_property_value`, repeated per row**, over a separate per-proposal table: the user's
   decision. One table keeps the cascade, replace and kept-rows behaviour unchanged. The price is that a plain
   `SUM` over all rows over-counts, which the docs state.
-- **One constant of `(name, type)` pairs** feeds the `CREATE TABLE`, the migration and the column list used to
-  insert and read, so they cannot drift apart. The insert placeholders are derived from that list.
+- **One constant of `(name, type)` pairs** feeds the `CREATE TABLE` and the migration. The column list used
+  to insert and read comes from the fields of `ProposedValue`, because rows are written and read by position:
+  a separate list could put a figure in the wrong column while a round trip still looked right. The insert
+  placeholders are derived from that list.
 - **Migration with `ALTER TABLE ... ADD COLUMN`** for each column missing from `PRAGMA table_info`, run by
   `connect()` after the schema script. It is idempotent, and a partly altered table is completed by the next
   call. Alternative (delete and rebuild the database) would throw away paid proposals.
@@ -38,7 +40,9 @@ no change to the report, the summary or the log; no general migration framework.
 - [A dry run calls `connect()`, so it also adds the columns to an old database] → schema only, no row is
   written or changed; `connect()` already creates missing tables there.
 - [Rolling back the code after the migration] → the earlier code names its columns when reading and writing,
-  and the new ones are nullable, so it keeps working.
+  and the new ones are nullable, so it keeps working. But when it re-stores the rows it keeps after a failed
+  call, it writes only the old columns, so their figures become NULL without a message. The same applies to an
+  older checkout that runs `propose` on the same database.
 
 ## Migration Plan
 

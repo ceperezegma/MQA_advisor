@@ -16,10 +16,10 @@ any table added later must reference `resource` the same way.
 It references `resource` with `ON DELETE CASCADE`, so a reload deletes the proposals of every
 resource it replaces, and a resource whose file is gone loses its proposals: the database always
 mirrors the folder. `replace_proposals()` stores the proposals of one resource (replacing its
-previous ones) and `read_proposals()` returns them. Each row also carries what its *proposal* (the
-theme or keyword proposal of one resource, retries included) used: tokens, estimated cost, latency
-and calls. These figures are repeated on every row of the proposal, so to total them count each
-`(resource_pk, property_uri)` once; do not SUM over all rows.
+previous ones) and `read_proposals()` returns them. Each row also carries what the theme or keyword
+proposal it is part of (all the rows of that Property for the resource) used, retries included:
+tokens, estimated cost, latency and calls. These figures are repeated on all those rows, so to total
+them count each `(resource_pk, property_uri)` once; do not SUM over all rows.
 
 `connect()` returns an open connection: the caller commits its writes and closes it. It also
 creates three read-only views for the common questions: `catalogue_resources` (the Datasets
@@ -50,7 +50,7 @@ import json
 import logging
 import sqlite3
 from collections.abc import Iterable
-from dataclasses import astuple, dataclass
+from dataclasses import astuple, dataclass, fields
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -82,8 +82,8 @@ _CORE_REFERENCES = {
     ("distribution", _DCAT + "accessService"): "dataservice",
 }
 
-# The usage of one proposal, as `(column, SQL type)`, all nullable (NULL: stored without figures).
-# The table definition, the migration in `connect()` and the proposal column list come from this.
+# The usage columns of a theme or keyword proposal, as `(column, SQL type)`, all nullable (NULL:
+# stored without figures). The table definition and the migration in `connect()` are built from this.
 _USAGE_COLUMNS = (
     ("input_tokens", "INTEGER"),
     ("cached_tokens", "INTEGER"),
@@ -256,8 +256,8 @@ class ProposedValue:
 
     A theme is a `uri` value (the authority URI) without `lang`; a keyword is a `literal`
     value with a `lang`. `proposed_at` must be timezone-aware (UTC). The last six fields are
-    the usage of the whole proposal this value belongs to (the same on each of its values);
-    `None` means it was stored without that figure.
+    the usage of the theme or keyword proposal this value is part of (the same on all its
+    values); `None` means it was stored without that figure.
     """
 
     entity_id: str
@@ -279,21 +279,9 @@ class ProposedValue:
     calls: int | None = None
 
 
-# In the order of the `ProposedValue` fields: rows are written with `astuple` and read by position.
-_PROPOSAL_COLUMN_NAMES = (
-    "entity_id",
-    "entity_kind",
-    "property_uri",
-    "value",
-    "value_kind",
-    "lang",
-    "prompt_name",
-    "prompt_version",
-    "prompt_sha256",
-    "model",
-    "proposed_at",
-    *(name for name, _ in _USAGE_COLUMNS),
-)
+# Rows are written with `astuple` and read by position, so the columns are taken from the fields
+# themselves: a hand-kept list could put a value in the wrong column and still read back right.
+_PROPOSAL_COLUMN_NAMES = tuple(field.name for field in fields(ProposedValue))
 _PROPOSAL_COLUMNS = ", ".join(_PROPOSAL_COLUMN_NAMES)
 # One placeholder per proposal column, plus one for `resource_pk`.
 _PROPOSAL_PLACEHOLDERS = ", ".join("?" * (len(_PROPOSAL_COLUMN_NAMES) + 1))
@@ -308,8 +296,9 @@ def _check_proposals(proposals: list[ProposedValue]) -> None:
     A proposal is rejected when its value or provenance (`prompt_name`, `model`,
     `prompt_sha256`) is empty, when a `uri` value has a `lang`, when a `literal` value has
     none (themes are `uri` rows without a language, keywords are `literal` rows with one), or
-    when a usage figure is negative. The whole list is checked before anything is written. (No CHECK constraint for the pairing: it
-    could not name the row, and it would not reach databases created earlier.)
+    when a usage figure is negative. The whole list is checked before anything is written. (No
+    CHECK constraint for the pairing: it could not name the row, and it would not reach databases
+    created earlier.)
     """
     for position, proposal in enumerate(proposals):
         problem = None
@@ -342,8 +331,8 @@ def replace_proposals(
     `conn` must have no pending writes (the commit or rollback here would take the caller's own
     uncommitted work with it): otherwise `RuntimeError` is raised and nothing is done. An empty
     value or provenance field, a `uri` proposal with a `lang`, a `literal` one without, or a
-    negative usage figure raises `ValueError` before anything is written. Apart from that and the table's CHECK constraints,
-    the values are stored as given.
+    negative usage figure raises `ValueError` before anything is written. Apart from that and
+    the table's CHECK constraints, the values are stored as given.
     """
     if conn.in_transaction:
         raise RuntimeError(

@@ -1,7 +1,8 @@
 ## ADDED Requirements
 
 ### Requirement: Each stored proposal records its own usage
-A *proposal* is the theme proposal or the keyword proposal of one resource. Every row stored for a proposal SHALL
+The *theme proposal* of a resource is all its proposed themes of one run, and its *keyword proposal* all its proposed
+keywords. In this requirement *proposal* means one of these two. Every row stored for a proposal SHALL
 carry that proposal's input tokens, cached input tokens, output tokens, estimated cost, latency and number of calls,
 each summed over all the calls of that proposal, retries included. The two proposals of a resource SHALL be counted
 separately. The figures are repeated on every row of the proposal, so a total counts each

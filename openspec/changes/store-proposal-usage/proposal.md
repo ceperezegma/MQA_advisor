@@ -33,5 +33,6 @@ None.
 
 - Code: `src/mqa_advisor/catalogue_db.py`, `src/mqa_advisor/propose_step.py`.
 - Data: an existing database is altered in place (columns added only; no row is changed or removed).
-- Docs: `docs/design/theme-keyword-proposals.md` section 5, `CONTEXT.md`, ADR-0018, `CLAUDE.md`.
+- Docs: `docs/design/theme-keyword-proposals.md` section 5, `CONTEXT.md`, ADR-0018, `CLAUDE.md`, and the
+  `--dry-run` wording of `README.md` (it may add missing columns).
 - No new dependency, no CLI change.
