@@ -766,6 +766,13 @@ def test_the_dry_run_answer_has_the_number_of_themes_asked_for_and_no_existing_o
     assert len(themes) == 2 and "TRAN" not in themes
 
 
+def test_the_dry_run_keywords_answer_has_no_language():
+    client = DryRunClient(load_vocabulary())
+    user = "Return up to 3 additional keywords (at least 1)."
+    output = client.call(prompt("propose_keywords", user), resource="r").output
+    assert output == {"keywords": ["dry run keyword"]}
+
+
 def test_the_dry_run_fails_loudly_when_the_prompt_no_longer_says_how_many():
     client = DryRunClient(load_vocabulary())
     with pytest.raises(ValueError, match="up to N"):

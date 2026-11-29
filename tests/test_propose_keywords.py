@@ -344,8 +344,16 @@ def test_the_language_is_always_english(vocabulary, titles, caplog):
 
 
 def test_a_result_without_keywords_has_no_language(vocabulary):
-    result, _ = run(resource(keywords=kw(*[f"k{i}" for i in range(10)])), vocabulary)
-    assert (result.status, result.lang) == ("skipped", None)
+    skipped, _ = run(resource(keywords=kw(*[f"k{i}" for i in range(10)])), vocabulary)
+    failed, _ = run(resource(), vocabulary, LLMCallError("boom"))
+    exhausted, _ = run(
+        resource(keywords=kw("Noise")), vocabulary, *[answer("noise")] * 4
+    )
+    assert [(r.status, r.lang) for r in (skipped, failed, exhausted)] == [
+        ("skipped", None),
+        ("error", None),
+        ("error", None),
+    ]
 
 
 def test_prompt_cap_mismatch_raises_before_any_call(vocabulary, monkeypatch):

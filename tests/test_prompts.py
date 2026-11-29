@@ -475,7 +475,7 @@ def test_keywords_prompt_asks_for_english_and_has_no_language_placeholder():
     assert "language" not in placeholders_of("propose_keywords")
     loaded = render_committed("propose_keywords")
     assert "in English" in one_line(loaded.system)
-    assert "translate" in loaded.system
+    assert "translate" in loaded.system.lower()
     assert "Language to write" not in loaded.user
 
 

@@ -474,6 +474,9 @@ def propose_keywords(
     valid left is retried up to 3 times; a failed call (``LLMError``) ends at once. Both give an ``error``
     result with no keywords.
 
+    The model is asked for English keywords, whatever the title's language, and an ``ok`` result always has
+    ``lang`` ``KEYWORD_LANGUAGE`` (nothing checks that the model obeyed).
+
     Raises ``PromptError`` when the active prompt cannot be loaded or its ``max_items`` is not the keyword cap.
     """
     resource_id = resource.resource_id

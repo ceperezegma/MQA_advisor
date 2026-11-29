@@ -1,5 +1,7 @@
 """Offline tests of the prompt regression examples and their checks (a fake backend, no network)."""
 
+from dataclasses import replace
+
 import pytest
 
 from mqa_advisor.llm import BackendResponse, FakeBackend, LLMClient, RunLog
@@ -115,8 +117,6 @@ def test_keywords_in_the_title_language_fail(examples, vocabulary, name, words):
 
 
 def test_a_keyword_language_other_than_en_fails(examples, vocabulary):
-    from dataclasses import replace
-
     example = examples["lt-dataset-mineral-resources-no-description"]
     code = sorted(example.accepted_themes)[0]
     (themes, keywords), _ = run(example, vocabulary, [code], ["minerals"])
@@ -128,8 +128,6 @@ def test_a_keyword_language_other_than_en_fails(examples, vocabulary):
 def test_count_above_the_cap_fails(examples, vocabulary):
     # An example with 5 existing keywords leaves room for 5: a fake answer cannot exceed it after validation,
     # so check the check directly with a result built by hand.
-    from dataclasses import replace
-
     example = examples["lt-dataset-medicinal-products"]
     code = sorted(example.accepted_themes)[0]
     (themes, keywords), _ = run(example, vocabulary, [code], ["a", "b"])
@@ -139,6 +137,11 @@ def test_count_above_the_cap_fails(examples, vocabulary):
         "number of new keywords" in failure
         and f"1..{KEYWORD_CAP - len(example.existing_keywords)}" in failure
     )
+
+
+def test_every_example_has_a_latin_keyword_pattern(examples):
+    # The pattern is the only text check on the English keywords (issue #35), so no example may lack it.
+    assert all(e.keyword_pattern for e in examples.values())
 
 
 def test_the_example_resource_builds_the_prompt_input(examples):

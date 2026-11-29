@@ -14,6 +14,7 @@ from pathlib import Path
 from mqa_advisor.llm import LLMClient
 from mqa_advisor.propose import (
     KEYWORD_CAP,
+    KEYWORD_LANGUAGE,
     THEME_CAP,
     KeywordResult,
     ResourceText,
@@ -129,8 +130,8 @@ def check_example(
     limit = KEYWORD_CAP - keywords.existing_count
     if not 1 <= len(keywords.keywords) <= limit:
         fail("number of new keywords", f"{len(keywords.keywords)}, expected 1..{limit}")
-    if keywords.lang != "en":
-        fail("keyword language", f"{keywords.lang!r}, expected 'en'")
+    if keywords.lang != KEYWORD_LANGUAGE:
+        fail("keyword language", f"{keywords.lang!r}, expected {KEYWORD_LANGUAGE!r}")
     # The keywords are English whatever the title's language. The pattern (the Latin alphabet) is the only
     # check on the text itself: it catches Cyrillic or accented words, not an English-looking wrong language.
     if example.keyword_pattern and (
